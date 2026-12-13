@@ -6,13 +6,15 @@ from typing import Annotated
 
 import typer
 from rich import print as rprint
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from clearyon.config import get_settings
 from clearyon.db import SessionLocal
 from clearyon.game import service
 from clearyon.game.generator import generate_puzzle
-from clearyon.models import Player
+from clearyon.game.names import MatchKind
+from clearyon.models import Player, PuzzleQuestion
 from clearyon.pipeline import ingest as ingest_mod
 from clearyon.pipeline import seed as seed_mod
 
@@ -44,7 +46,7 @@ def generate(
     start: Annotated[str | None, typer.Option(help="YYYY-MM-DD, default today")] = None,
     days: Annotated[int, typer.Option(help="How many consecutive days to generate")] = 1,
 ) -> None:
-    """Generate daily puzzles (skips days that already have one)."""
+    """Generate daily puzzles (skips days that already have one) and flag rarest-answer ties."""
     first = date.fromisoformat(start) if start else service.today()
     settings = get_settings()
     with SessionLocal() as session:
@@ -58,7 +60,38 @@ def generate(
             )
             rprint(f"[bold]{d}[/bold]")
             for q in puzzle.questions:
-                rprint(f"  {q.position}. {q.prompt}")
+                rprint(f"  {q.position}. {q.prompt}  [dim](question {q.id})[/dim]")
+                _warn_tie(session, q)
+
+
+def _warn_tie(session: Session, question: PuzzleQuestion) -> None:
+    tied = service.rarest_tie(session, question)
+    if tied:
+        names = ", ".join(p.name for p in tied)
+        rprint(f"     [yellow]! {len(tied)} tied for rarest: {names}[/yellow]")
+        rprint(
+            f'     [yellow]  pick one: uv run clearyon set-winner {question.id} "<name>"[/yellow]'
+        )
+
+
+@app.command("set-winner")
+def set_winner(
+    question_id: Annotated[int, typer.Argument(help="Question id (shown by `generate`)")],
+    name: Annotated[str, typer.Argument(help="Exact player name")],
+) -> None:
+    """Choose the single match-winner answer for a question with a rarest-answer tie."""
+    with SessionLocal() as session:
+        question = session.get(PuzzleQuestion, question_id)
+        player = session.scalar(select(Player).where(Player.name == name))
+        if question is None or player is None:
+            rprint("[red]Unknown question id or player name[/red]")
+            raise typer.Exit(1)
+        try:
+            service.set_match_winner(session, question, player)
+        except ValueError as err:
+            rprint(f"[red]{err}[/red]")
+            raise typer.Exit(1) from None
+        rprint(f"[green]{player.name} is the match winner for: {question.prompt}[/green]")
 
 
 @app.command()
@@ -73,30 +106,34 @@ def play(day: Annotated[str | None, typer.Option(help="YYYY-MM-DD, default today
         total = 0
         for q in puzzle.questions:
             rprint(f"\n[bold]{q.position}. {q.prompt}[/bold]")
-            player = _pick_player(session)
-            result = service.score_guess(session, q, player)
-            if result.correct:
-                total += result.score
-                rprint(
-                    f"[green]✓ {player.name}: rarity {result.score}/100[/green] "
-                    f"({player.career_games} games, {result.valid_answer_count} valid answers)"
-                )
-            else:
-                rprint(f"[red]✗ {player.name} doesn't fit. 0 points.[/red]")
+            while True:  # same rule as the web game: a wrong player just means try again
+                result = service.best_guess(session, q, _ask_for_player(session))
+                if result.correct:
+                    break
+                name = result.player.name if result.player else "That player"
+                rprint(f"[red]{name} doesn't fit. Try again.[/red]")
+            total += result.band.points
+            player = result.player
+            assert player is not None
+            rprint(
+                f"[green]{result.band.label}! +{result.band.points}[/green] "
+                f"({player.name}, {player.career_games} games, "
+                f"{result.valid_answer_count} valid answers)"
+            )
         rprint(f"\n[bold]Total: {total}/{100 * len(puzzle.questions)}[/bold]")
 
 
-def _pick_player(session: Session) -> Player:
+def _ask_for_player(session: Session) -> list[Player]:
+    """Same rules as the web game: exact name, or confirm one suggested spelling."""
     while True:
-        matches = service.search_players(session, typer.prompt("Player"), limit=8)
-        if not matches:
-            rprint("[yellow]No match, try again[/yellow]")
-            continue
-        for i, p in enumerate(matches, 1):
-            rprint(f"  {i}) {p.name} ({p.position}, {p.debut_year}–{p.final_year})")
-        choice = typer.prompt("Pick number (0 to search again)", type=int, default=1)
-        if 1 <= choice <= len(matches):
-            return matches[choice - 1]
+        match = service.match_name(session, typer.prompt("Player"))
+        if match.kind is MatchKind.SUGGESTION and match.suggestion:
+            if not typer.confirm(f"Did you mean {match.suggestion}?", default=True):
+                continue
+            match = service.match_name(session, match.suggestion)
+        if match.kind is MatchKind.EXACT:
+            return [p for pid in match.player_ids if (p := session.get(Player, pid))]
+        rprint("[yellow]No player by that name, try their full name[/yellow]")
 
 
 @app.command()

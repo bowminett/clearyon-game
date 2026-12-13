@@ -3,14 +3,26 @@ from sqlalchemy.orm import Session
 
 from clearyon.game import service
 from clearyon.game.generator import generate_puzzle
-from clearyon.game.templates import TEMPLATES
-from clearyon.models import Player, PuzzleQuestion
+from clearyon.models import DailyPuzzle, Player, PuzzleQuestion
 
 SESSION_ID = "test-session-123"
 
 
-def _todays_first_question(seeded: Session) -> PuzzleQuestion:
-    return generate_puzzle(seeded, service.today()).questions[0]
+def _todays_puzzle(seeded: Session) -> DailyPuzzle:
+    return generate_puzzle(seeded, service.today())
+
+
+def _valid_and_invalid(seeded: Session, q: PuzzleQuestion) -> tuple[Player, Player]:
+    games = service.answer_games(seeded, q)
+    valid_id = max(games, key=lambda pid: games[pid])  # most games: the "obvious" answer
+    valid = seeded.get(Player, valid_id)
+    invalid = next(p for p in seeded.query(Player) if p.id not in games)
+    assert valid is not None
+    return valid, invalid
+
+
+def _guess(client: TestClient, q: PuzzleQuestion, name: str | None, sid: str = SESSION_ID):
+    return client.post(f"/api/questions/{q.id}/guesses", json={"name": name, "session_id": sid})
 
 
 def test_health(client: TestClient):
@@ -18,7 +30,7 @@ def test_health(client: TestClient):
 
 
 def test_todays_puzzle_does_not_leak_answers(client: TestClient, seeded: Session):
-    _todays_first_question(seeded)
+    _todays_puzzle(seeded)
     body = client.get("/api/puzzles/today").json()
     assert len(body["questions"]) == 5
     assert set(body["questions"][0]) == {"id", "position", "prompt"}
@@ -28,30 +40,82 @@ def test_missing_puzzle_is_404(client: TestClient):
     assert client.get("/api/puzzles/2001-01-01").status_code == 404
 
 
-def test_search(client: TestClient):
-    results = client.get("/api/players/search", params={"q": "smith"}).json()
-    assert results and all("smith" in r["name"].lower() for r in results)
+def test_there_is_no_player_search_to_browse(client: TestClient):
+    assert client.get("/api/players/search", params={"q": "smith"}).status_code == 404
 
 
-def test_correct_guess_scores_and_second_guess_is_rejected(client: TestClient, seeded: Session):
-    q = _todays_first_question(seeded)
-    valid_id = next(iter(TEMPLATES[q.template_key].valid_player_ids(seeded, q.params)))
-    url = f"/api/questions/{q.id}/guesses"
+def test_obvious_answer_is_a_hit_up_and_second_guess_is_rejected(
+    client: TestClient, seeded: Session
+):
+    q = _todays_puzzle(seeded).questions[0]
+    valid, _ = _valid_and_invalid(seeded, q)
 
-    first = client.post(url, json={"player_id": valid_id, "session_id": SESSION_ID})
+    first = _guess(client, q, valid.name.upper())  # case doesn't matter
     assert first.status_code == 200
-    assert first.json()["correct"] is True
-    assert 0 <= first.json()["score"] <= 100
+    body = first.json()
+    assert body["status"] == "scored"
+    assert body["result"]["correct"] is True
+    assert body["result"]["band"] == {"key": "hit_up", "label": "Hit-up", "points": 10}
 
-    again = client.post(url, json={"player_id": valid_id, "session_id": SESSION_ID})
-    assert again.status_code == 409
+    assert _guess(client, q, valid.name).status_code == 409
 
 
-def test_wrong_guess_scores_zero(client: TestClient, seeded: Session):
-    q = _todays_first_question(seeded)
-    valid = TEMPLATES[q.template_key].valid_player_ids(seeded, q.params)
-    wrong = next(p for p in seeded.query(Player) if p.id not in valid)
-    body = client.post(
-        f"/api/questions/{q.id}/guesses", json={"player_id": wrong.id, "session_id": SESSION_ID}
-    ).json()
-    assert (body["correct"], body["score"]) == (False, 0)
+def test_typo_gets_a_suggestion_and_is_not_recorded(client: TestClient, seeded: Session):
+    q = _todays_puzzle(seeded).questions[0]
+    valid, _ = _valid_and_invalid(seeded, q)
+    typo = valid.name[:-3] + valid.name[-2:]  # drop one letter near the end
+
+    body = _guess(client, q, typo).json()
+    assert body["status"] == "suggestion"
+    assert body["suggestion"] == valid.name
+    # Nothing was recorded, so accepting the suggestion still counts.
+    assert _guess(client, q, valid.name).json()["status"] == "scored"
+
+
+def test_unknown_name_is_not_found_and_not_recorded(client: TestClient, seeded: Session):
+    q = _todays_puzzle(seeded).questions[0]
+    assert _guess(client, q, "Nobody Atall").json()["status"] == "not_found"
+    assert _guess(client, q, None).json()["status"] == "scored"  # can still answer
+
+
+def test_wrong_player_is_invalid_and_not_recorded(client: TestClient, seeded: Session):
+    q = _todays_puzzle(seeded).questions[0]
+    valid, invalid = _valid_and_invalid(seeded, q)
+    body = _guess(client, q, invalid.name).json()
+    assert body == {
+        "status": "invalid",
+        "result": None,
+        "suggestion": None,
+        "invalid_name": invalid.name,
+    }
+    # Nothing was recorded, so a right answer still counts.
+    assert _guess(client, q, valid.name).json()["result"]["correct"] is True
+
+
+def test_timeout_is_recorded_and_cannot_be_retried(client: TestClient, seeded: Session):
+    q = _todays_puzzle(seeded).questions[0]
+    result = _guess(client, q, None).json()["result"]
+    assert result["timed_out"] is True
+    assert result["band"]["key"] == "time_up"
+    assert result["player"] is None
+    valid, _ = _valid_and_invalid(seeded, q)
+    assert _guess(client, q, valid.name).status_code == 409
+
+
+def test_review_is_locked_until_all_five_are_answered(client: TestClient, seeded: Session):
+    puzzle = _todays_puzzle(seeded)
+    url = f"/api/puzzles/{puzzle.puzzle_date}/review"
+    for q in puzzle.questions[:4]:
+        _guess(client, q, None)
+    assert client.get(url, params={"session_id": SESSION_ID}).status_code == 403
+
+    valid, _ = _valid_and_invalid(seeded, puzzle.questions[4])
+    _guess(client, puzzle.questions[4], valid.name)
+    body = client.get(url, params={"session_id": SESSION_ID}).json()
+
+    assert body["total_points"] == 10  # four timeouts + one hit-up
+    assert body["max_points"] == 500
+    last = body["questions"][4]
+    assert last["your_answer"]["id"] == valid.id
+    assert 1 <= len(last["rarest"]) <= 3
+    assert last["most_picked"] == [{"player": last["your_answer"], "percent": 100}]

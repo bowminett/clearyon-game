@@ -94,6 +94,10 @@ class PuzzleQuestion(Base):
     template_key: Mapped[str] = mapped_column(String(50))
     params: Mapped[dict[str, Any]]
     prompt: Mapped[str] = mapped_column(String(300))
+    # Set by hand when several answers tie for rarest (`clearyon set-winner`).
+    match_winner_player_id: Mapped[int | None] = mapped_column(
+        ForeignKey("players.id", name="fk_puzzle_questions_match_winner_player_id")
+    )
 
     puzzle: Mapped[DailyPuzzle] = relationship(back_populates="questions")
 
@@ -110,8 +114,10 @@ class Guess(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     question_id: Mapped[int] = mapped_column(ForeignKey("puzzle_questions.id"))
-    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"))
+    player_id: Mapped[int | None] = mapped_column(ForeignKey("players.id"))  # None = time ran out
     session_id: Mapped[str] = mapped_column(String(64))
     is_correct: Mapped[bool]
-    score: Mapped[int]
+    score: Mapped[int]  # rarity 0-100
+    band: Mapped[str] = mapped_column(String(20))
+    points: Mapped[int]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
