@@ -59,7 +59,8 @@ def match_name(typed: str, players: Iterable[tuple[int, str]]) -> NameMatch:
 
     exact = by_normalized.get(query)
     if exact:
-        return NameMatch(MatchKind.EXACT, player_ids=tuple(pid for pid, _ in exact))
+        # dict.fromkeys drops repeats (a player listed under their name and an alias).
+        return NameMatch(MatchKind.EXACT, player_ids=tuple(dict.fromkeys(pid for pid, _ in exact)))
 
     # token_sort_ratio ignores word order, so "hughes jahrome" still matches.
     best = process.extractOne(

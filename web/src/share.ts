@@ -22,5 +22,5 @@ export function totalPoints(results: Results): number {
 
 export function buildShareText(date: string, questions: Question[], results: Results): string {
   const squares = questions.map((q) => bandEmoji(results[q.id]?.band.key)).join('')
-  return `Clearyon ${formatDate(date)}\n${squares}\n${totalPoints(results)}/${questions.length * 100}`
+  return `Clearyon ${formatDate(date)}\n${squares}\n${totalPoints(results)}m`
 }

@@ -66,6 +66,23 @@ export function withoutBall(sprite: Sprite): Sprite {
 
 export const BALL: Sprite = ['.bbb.', 'bbBbb', '.bbb.']
 
+/** The opposition: same art, different kit (made up, not a real club). */
+export const DEFENDER_KIT: Record<string, string> = {
+  h: '#1a1c2c',
+  s: '#8f563b',
+  j: '#b13e53',
+  v: '#f4f4f4',
+  n: '#1a1c2c',
+  o: '#b13e53',
+}
+
+type DrawOptions = {
+  /** Colours to swap in over PALETTE (a different kit). */
+  kit?: Record<string, string>
+  /** Mirror left-right, to face the other way. */
+  flip?: boolean
+}
+
 /** Draw a sprite with its top-left at (x, y); each art pixel becomes `scale` CSS px. */
 export function drawSprite(
   ctx: CanvasRenderingContext2D,
@@ -73,10 +90,12 @@ export function drawSprite(
   x: number,
   y: number,
   scale: number,
+  { kit, flip = false }: DrawOptions = {},
 ) {
   sprite.forEach((row, ry) => {
     for (let rx = 0; rx < row.length; rx++) {
-      const colour = PALETTE[row[rx]]
+      const ch = row[flip ? row.length - 1 - rx : rx]
+      const colour = kit?.[ch] ?? PALETTE[ch]
       if (!colour) continue
       ctx.fillStyle = colour
       ctx.fillRect(Math.round(x + rx * scale), Math.round(y + ry * scale), scale, scale)

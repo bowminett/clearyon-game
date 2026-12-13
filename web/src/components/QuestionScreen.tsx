@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type GuessResult, type Question } from '../api'
+import { sfx } from '../sound'
 import { questionStartedAt } from '../storage'
 import { QUESTION_SECONDS, useCountdown } from '../timer'
 
@@ -46,6 +47,7 @@ export function QuestionScreen({ question, total, sessionId, onAnswered }: Props
         else if (res.status === 'invalid') {
           // Wrong player: say so, clear the box for another go. The clock keeps running.
           setNotice({ kind: 'invalid', name: res.invalid_name })
+          sfx.invalid()
           setTyped('')
           input.current?.focus()
         } else setNotice({ kind: 'not_found' })

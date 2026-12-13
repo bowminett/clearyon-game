@@ -29,8 +29,11 @@ def ingest(
     settings = get_settings()
     path = raw_db or settings.raw_db_path
     with SessionLocal() as session:
-        n = ingest_mod.ingest(session, path, settings.season_window)
-    rprint(f"[green]Loaded {n} player-season rows from {path}[/green]")
+        result = ingest_mod.ingest(session, path, settings.season_window)
+    rprint(
+        f"[green]Loaded {result.season_rows} player-season rows, {result.matches} matches "
+        f"and {result.appearances} appearances from {path}[/green]"
+    )
 
 
 @app.command()
