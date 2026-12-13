@@ -5,7 +5,9 @@ import { Pitch } from './components/Pitch'
 import { QuestionScreen } from './components/QuestionScreen'
 import { ReviewScreen } from './components/ReviewScreen'
 import { formatDate } from './dates'
+import { skippedStart } from './pitch/reveal'
 import { totalPoints } from './share'
+import { isMuted, setMuted } from './sound'
 import { getSessionId, loadResults, saveResults, type Results } from './storage'
 import { QUESTION_SECONDS } from './timer'
 
@@ -17,6 +19,11 @@ export default function App() {
   // The question just answered, whose result is on screen until "Next" is pressed.
   const [feedbackFor, setFeedbackFor] = useState<number | null>(null)
   const [sessionId] = useState(getSessionId)
+  // When the latest answer's reveal started (performance.now()), and whether it's finished.
+  const [revealStart, setRevealStart] = useState(0)
+  const [revealed, setRevealed] = useState(true)
+  const [muted, setMutedState] = useState(isMuted)
+  const onRevealed = useCallback(() => setRevealed(true), [])
 
   useEffect(() => {
     api.todaysPuzzle().then(
@@ -42,6 +49,8 @@ export default function App() {
         return next
       })
       setFeedbackFor(questionId)
+      setRevealStart(performance.now())
+      setRevealed(false)
     },
     [puzzle],
   )
@@ -57,8 +66,12 @@ export default function App() {
   if (feedback) {
     screen = (
       <AnswerFeedback
+        key={feedbackFor}
         result={feedback}
         isLast={!current}
+        start={revealStart}
+        onSkip={() => setRevealStart(skippedStart(feedback.band.points, performance.now()))}
+        onRevealed={onRevealed}
         onNext={() => setFeedbackFor(null)}
       />
     )
@@ -73,11 +86,11 @@ export default function App() {
           fits. The rarer your answer, the further you run:
         </p>
         <ul className="bands">
-          <li>🟧 Hit-up · 10</li>
-          <li>🟨 Tackle break · 30</li>
-          <li>🟩 Line break · 60</li>
-          <li>🏉 Try time · 85</li>
-          <li>🏆 Match winner · 100 (the single rarest answer)</li>
+          <li>🟧 Hit-up · 10m</li>
+          <li>🟨 Tackle break · 30m</li>
+          <li>🟩 Line break · 60m</li>
+          <li>🏉 Try time · 85m</li>
+          <li>🏆 Match winner · 100m (the single rarest answer)</li>
         </ul>
         <button type="button" className="primary" onClick={() => setStarted(true)} autoFocus>
           Kick off
@@ -96,20 +109,45 @@ export default function App() {
     )
   }
 
+  // Hold back the newest answer's metres until its reveal finishes: no spoilers.
+  const shownMetres = totalPoints(results) - (feedback && !revealed ? feedback.band.points : 0)
+
   return (
     <main>
       <header>
-        <h1>Clearyon</h1>
+        <div className="title-row">
+          <h1>Clearyon</h1>
+          <button
+            type="button"
+            className="mute"
+            aria-label={muted ? 'Sound off' : 'Sound on'}
+            onClick={() => {
+              setMuted(!muted)
+              setMutedState(!muted)
+            }}
+          >
+            {muted ? '🔇' : '🔊'}
+          </button>
+        </div>
         <p className="scoreline">
           <span>{formatDate(puzzle.date)}</span>
           <span>
-            {totalPoints(results)} pts · {answered}/{puzzle.questions.length}
+            {shownMetres}m · {answered}/{puzzle.questions.length}
           </span>
         </p>
       </header>
       <Pitch
         metres={totalPoints(results)}
-        event={feedback && feedbackFor !== null ? { id: feedbackFor, band: feedback.band.key } : null}
+        event={
+          feedback && feedbackFor !== null
+            ? {
+                id: feedbackFor,
+                band: feedback.band.key,
+                points: feedback.band.points,
+                start: revealStart,
+              }
+            : null
+        }
       />
       {screen}
     </main>

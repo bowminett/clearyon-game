@@ -4,7 +4,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from clearyon.models import Player, PlayerSeason
+from clearyon.models import Appearance, Club, Match, Player, PlayerSeason
 from clearyon.pipeline.ingest import ingest, latest_seasons, load_rows
 from tests.conftest import row
 
@@ -43,25 +43,61 @@ def test_reingest_replaces_rather_than_doubles(session: Session):
     assert session.scalars(select(PlayerSeason)).one().games == 10
 
 
-def test_reads_scraper_schema(session: Session, tmp_path: Path):
+def _raw_db(tmp_path: Path) -> Path:
     """A tiny nrl.db with the scraper's columns, to catch schema drift."""
     raw = tmp_path / "nrl.db"
     with sqlite3.connect(raw) as conn:
         conn.execute(
-            'CREATE TABLE player_stats ("Year" INT, "Round" INT, "Team" TEXT, '
-            '"Player" TEXT, "Position" TEXT, "Mins Played" REAL, "Tries" INT)'
+            'CREATE TABLE player_stats ("Year" INT, "Round" INT, "Stage" TEXT, "Team" TEXT, '
+            '"Player" TEXT, "Player ID" INT, "Match ID" INT, "Position" TEXT, '
+            '"Mins Played" REAL, "Tries" INT)'
         )
         conn.executemany(
-            "INSERT INTO player_stats VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO player_stats VALUES (?,?,?,?,?,?,?,?,?,?)",
             [
-                (2025, 1, "Storm", "Jo Bloggs", "Centre", 80, 1),
-                (2025, 2, "Storm", "Jo Bloggs", "Centre", 80, 0),
-                (2025, 3, "Storm", "Jo Bloggs", "Reserve", 0, 0),  # didn't play
+                (2025, 1, "regular", "Storm", "Jo Bloggs", 7, 101, "Centre", 80, 1),
+                (2025, 2, "regular", "Storm", "Joe Bloggs", 7, 102, "Centre", 80, 0),  # respelt
+                (2025, 3, "regular", "Storm", "Joe Bloggs", 7, 103, "Reserve", 0, 0),  # no game
+                (2025, 1, "regular", "Eels", "Al Other", 8, 101, "Prop", 80, 0),
             ],
         )
+        conn.execute(
+            'CREATE TABLE team_stats ("Year" INT, "Round" INT, "Stage" TEXT, "Team" TEXT, '
+            '"Opponent" TEXT, "Is_Home" INT, "SCORE" INT)'
+        )
+        conn.executemany(
+            "INSERT INTO team_stats VALUES (?,?,?,?,?,?,?)",
+            [
+                (2025, 1, "regular", "Storm", "Eels", 1, 20),
+                (2025, 1, "regular", "Eels", "Storm", 0, 12),
+            ],
+        )
+    return raw
+
+
+def test_reads_scraper_schema(session: Session, tmp_path: Path):
+    result = ingest(session, _raw_db(tmp_path))
+    p = session.scalars(select(Player).where(Player.external_id == "7")).one()
+    # One player despite two spellings; the latest spelling is shown.
+    assert (p.name, p.career_games, p.position) == ("Joe Bloggs", 2, "Centre")
+    assert {a.name for a in p.aliases} == {"Jo Bloggs", "Joe Bloggs"}
+    assert (result.matches, result.appearances) == (1, 2)
+
+
+def test_match_winner_and_appearances(session: Session, tmp_path: Path):
+    ingest(session, _raw_db(tmp_path))
+    match = session.scalars(select(Match)).one()
+    storm = session.scalars(select(Club).where(Club.name == "Storm")).one()
+    assert (match.home_score, match.away_score, match.winner_club_id) == (20, 12, storm.id)
+    tries = {a.player.name: a.tries for a in session.scalars(select(Appearance))}
+    assert tries == {"Joe Bloggs": 1, "Al Other": 0}
+
+
+def test_reingest_rebuilds_matches(session: Session, tmp_path: Path):
+    raw = _raw_db(tmp_path)
     ingest(session, raw)
-    p = session.scalars(select(Player)).one()
-    assert (p.name, p.career_games, p.position) == ("Jo Bloggs", 2, "Centre")
+    ingest(session, raw)
+    assert len(session.scalars(select(Appearance)).all()) == 2
 
 
 def test_season_window_keeps_most_recent_years():

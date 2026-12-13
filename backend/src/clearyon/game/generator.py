@@ -12,7 +12,7 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from clearyon.game.templates import TEMPLATES, Params
+from clearyon.game.templates import TEMPLATES, NoQuestionError, Params
 from clearyon.models import DailyPuzzle, Player, PuzzleQuestion
 
 MAX_PER_TEMPLATE = 2
@@ -62,9 +62,16 @@ def generate_puzzle(
     for _ in range(max_attempts):
         if len(puzzle.questions) == n_questions:
             break
-        key = rng.choice([k for k, used in per_template.items() if used < MAX_PER_TEMPLATE])
+        available = [k for k, used in per_template.items() if used < MAX_PER_TEMPLATE]
+        if not available:
+            break
+        key = rng.choice(available)
         template = TEMPLATES[key]
-        params = template.sample_params(rng, session)
+        try:
+            params = template.sample_params(rng, session)
+        except NoQuestionError:
+            per_template[key] = MAX_PER_TEMPLATE  # nothing in the data for it: stop trying
+            continue
         fp = _fingerprint(key, params)
         if fp in seen:
             continue

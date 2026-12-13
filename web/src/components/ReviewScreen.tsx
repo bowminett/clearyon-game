@@ -26,7 +26,7 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
     <section className="screen review">
       <h2>Full time</h2>
       <p className="total">
-        <strong>{review.total_points}</strong> / {review.max_points}
+        <strong>{review.total_points}m</strong>
       </p>
       <button type="button" className="primary" onClick={share}>
         {copied ? 'Copied!' : 'Share result'}
@@ -39,7 +39,7 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
           </h3>
           <p className="yours">
             {bandEmoji(q.band.key)} {q.your_answer?.name ?? 'No answer'}: {q.band.label} (+
-            {q.band.points})
+            {q.band.points}m)
           </p>
           <div className="columns">
             <div>

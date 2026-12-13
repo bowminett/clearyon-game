@@ -1,7 +1,8 @@
 """Database tables (SQLAlchemy 2.0 typed ORM).
 
 Two groups:
-- Reference data, rebuilt from the scraper: Club, Player, PlayerSeason
+- Reference data, rebuilt from the scraper: Club, Player, PlayerAlias, PlayerSeason,
+  Match, Appearance
 - Game data, created by the game itself: DailyPuzzle, PuzzleQuestion, Guess
 
 Change a model -> create a migration: `uv run alembic revision --autogenerate -m "..."`.
@@ -36,10 +37,10 @@ class Player(Base):
     __tablename__ = "players"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    # The scraper's own identifier, so re-ingesting updates rather than duplicates.
-    # nrl.com data has no player id, so for now this is the player's name.
+    # nrl.com's numeric playerId (as text), so re-ingesting updates rather than
+    # duplicates. It stays the same through name changes and club moves.
     external_id: Mapped[str] = mapped_column(String(100), unique=True)
-    name: Mapped[str] = mapped_column(String(100), index=True)
+    name: Mapped[str] = mapped_column(String(100), index=True)  # most recent spelling
     # Aggregates derived from seasons at ingest time (see pipeline.ingest).
     position: Mapped[str | None] = mapped_column(String(30))
     debut_year: Mapped[int | None]
@@ -49,6 +50,25 @@ class Player(Base):
     seasons: Mapped[list["PlayerSeason"]] = relationship(
         back_populates="player", cascade="all, delete-orphan"
     )
+    aliases: Mapped[list["PlayerAlias"]] = relationship(
+        back_populates="player", cascade="all, delete-orphan"
+    )
+
+
+class PlayerAlias(Base):
+    """Every spelling a player has appeared under ("Matt Dufty", "Matthew Dufty").
+
+    All of them are accepted as answers; the review shows `Player.name`.
+    """
+
+    __tablename__ = "player_aliases"
+    __table_args__ = (UniqueConstraint("player_id", "name"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+
+    player: Mapped[Player] = relationship(back_populates="aliases")
 
 
 class PlayerSeason(Base):
@@ -67,6 +87,41 @@ class PlayerSeason(Base):
 
     player: Mapped[Player] = relationship(back_populates="seasons")
     club: Mapped[Club] = relationship()
+
+
+class Match(Base):
+    """One NRL match. `stage` says regular season or which finals week."""
+
+    __tablename__ = "matches"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    external_id: Mapped[str] = mapped_column(String(30), unique=True)  # nrl.com matchId
+    season: Mapped[int] = mapped_column(index=True)
+    round: Mapped[int]
+    # regular, finals-week-1, finals-week-2, finals-week-3 or grand-final. Use this,
+    # not `round`, to find finals: their round numbers differ between seasons.
+    stage: Mapped[str] = mapped_column(String(20), index=True)
+    home_club_id: Mapped[int] = mapped_column(ForeignKey("clubs.id"))
+    away_club_id: Mapped[int] = mapped_column(ForeignKey("clubs.id"))
+    home_score: Mapped[int]
+    away_score: Mapped[int]
+    winner_club_id: Mapped[int | None] = mapped_column(ForeignKey("clubs.id"))  # None = draw
+
+
+class Appearance(Base):
+    """One row per player per match they took the field in."""
+
+    __tablename__ = "appearances"
+    __table_args__ = (UniqueConstraint("match_id", "player_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    match_id: Mapped[int] = mapped_column(ForeignKey("matches.id"), index=True)
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"), index=True)
+    club_id: Mapped[int] = mapped_column(ForeignKey("clubs.id"))
+    tries: Mapped[int] = mapped_column(default=0)
+
+    match: Mapped[Match] = relationship()
+    player: Mapped[Player] = relationship()
 
 
 # --- Game data ------------------------------------------------------------------------

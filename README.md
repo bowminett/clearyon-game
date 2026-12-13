@@ -58,16 +58,16 @@ cd web; npm run lint; npm test; npm run build
 
 ## Common changes
 
-- **Scraper schema changed** → edit `RAW_SEASONS_SQL` in `pipeline/ingest.py`; `test_reads_scraper_schema` shows the expected shape.
-- **New question type** → add a class to `game/templates.py` and register it in `TEMPLATES`, plus a test.
+- **Scraper schema changed** → edit the `RAW_*_SQL` queries in `pipeline/ingest.py`; `test_reads_scraper_schema` shows the expected shape.
+- **New question type** → add a class to `game/templates.py` and register it in `TEMPLATES`, plus a test. Season-level questions query `player_seasons`; match-level ones (finals, grand finals, opponents) query `matches` + `appearances`. Find finals with `Match.stage`, never round numbers. Raise `NoQuestionError` from `sample_params` when the data has nothing to ask.
 - **New column or table** → edit `models.py`, then `uv run alembic revision --autogenerate -m "what changed"` and review the generated file.
 - **Tune rarity** → `game/rarity.py` is pure functions; change them test-first.
 - **Rarest-answer tie** → `generate` flags it; choose the match winner with `uv run clearyon set-winner <question id> "<player name>"`. Until you do, tied players get try time and nobody gets match winner.
-- **Player art / pitch look** → sprites are text grids in `web/src/pitch/sprites.ts` (one character per pixel, colours in `PALETTE`); pitch layout and colours in `web/src/pitch/draw.ts`; run speed in `web/src/pitch/motion.ts`.
+- **Player art / pitch look** → sprites are text grids in `web/src/pitch/sprites.ts` (one character per pixel, colours in `PALETTE`); pitch layout and colours in `web/src/pitch/draw.ts`; run speed in `web/src/pitch/motion.ts`; the answer reveal's timing and band ladder in `web/src/pitch/reveal.ts`; sound effects in `web/src/sound.ts`.
 - **Scoring bands** → thresholds and points live in `game/rarity.py` (`TRY_TIME`, `LINE_BREAK`, ...).
 
 ## Known limits / next steps
 
-- Players are identified by **name** (nrl.com data has no id). Two players with the same name would merge.
+- Players are identified by nrl.com's **Player ID**, so namesakes stay apart and name changes merge. Every spelling is kept in `player_aliases` and accepted as an answer.
 - Rarity is currently **games played within the ingested seasons**. Crowd pick-rates (`rarity.blend`) are ready to be wired in once guesses build up.
 - Deploy: frontend to Cloudflare Pages/Vercel, API to Fly.io/Render, Postgres on Neon/Supabase, nightly `clearyon generate` via a scheduled GitHub Action.

@@ -2,11 +2,20 @@
 // high-DPI scaling. Side-on view: crowd at the top, grass below, runner in front.
 
 import { lineLabel, linesBetween, metresToX, TRY_EVERY } from './motion'
-import { BALL, drawSprite, RUN_A, RUN_B, STAND, withoutBall, type Sprite } from './sprites'
+import {
+  BALL,
+  DEFENDER_KIT,
+  drawSprite,
+  RUN_A,
+  RUN_B,
+  STAND,
+  withoutBall,
+  type Sprite,
+} from './sprites'
 
 export const PITCH_HEIGHT = 160
 const SCALE = 4 // CSS px per art pixel
-const PX_PER_METRE = 6
+export const PX_PER_METRE = 6
 const STANDS_BOTTOM = 50
 const GRASS_TOP = 56
 const FEET_Y = 136
@@ -21,7 +30,17 @@ export type Frame = {
   runPhase: number // flips between the two run frames
   hop: number // px above the ground (celebrations)
   ball: { metres: number; height: number } | null // a loose ball (dropped when time runs out)
+  crouch: boolean // set and ready, before he goes
+  speed: number // metres per second, for speed lines
+  time: number // seconds, animates the speed lines
+  defender: { metres: number; moving: boolean } | null
+  particles: readonly Particle[]
+  shake: number // px of camera shake
+  flash: number // 0..1 white flash over everything
 }
+
+/** A pixel of dust, confetti or impact spark. `height` is px above the ground. */
+export type Particle = { metres: number; height: number; colour: string; size: number }
 
 // Stable pseudo-random colour per crowd seat, so the crowd doesn't flicker as it scrolls.
 function seatColour(i: number, row: number): string | null {
@@ -32,6 +51,13 @@ function seatColour(i: number, row: number): string | null {
 
 export function drawFrame(ctx: CanvasRenderingContext2D, f: Frame) {
   const { width } = f
+  // Clear first: a shaking camera would otherwise leave the last frame at the edges.
+  ctx.fillStyle = '#1a1c2c'
+  ctx.fillRect(0, 0, width, PITCH_HEIGHT)
+  ctx.save()
+  if (f.shake > 0) {
+    ctx.translate((Math.random() * 2 - 1) * f.shake, (Math.random() * 2 - 1) * f.shake * 0.6)
+  }
   const runnerX = Math.round(width * 0.3)
   const toX = (m: number) => metresToX(m, f.runnerMetres, runnerX, PX_PER_METRE)
   const visibleFrom = f.runnerMetres - runnerX / PX_PER_METRE - 5
@@ -78,10 +104,47 @@ export function drawFrame(ctx: CanvasRenderingContext2D, f: Frame) {
     drawSprite(ctx, BALL, bx, FEET_Y - BALL.length * SCALE - f.ball.height, SCALE)
   }
 
+  // Speed lines streaming behind him when he's flying.
+  if (f.speed > 8) {
+    ctx.fillStyle = `rgba(244,244,244,${Math.min(0.7, f.speed / 60)})`
+    const count = Math.min(7, Math.floor(f.speed / 5))
+    for (let i = 0; i < count; i++) {
+      const y = GRASS_TOP + 14 + ((i * 37) % 64)
+      const len = 10 + f.speed * 1.5
+      const x = runnerX - 8 - ((f.time * 700 + i * 53) % 140)
+      ctx.fillRect(Math.round(x - len), y, Math.round(len), 2)
+    }
+  }
+
+  // The defender coming the other way.
+  if (f.defender) {
+    const dx = toX(f.defender.metres)
+    const frame = f.defender.moving ? (f.runPhase % 2 === 0 ? RUN_B : RUN_A) : STAND
+    ctx.fillStyle = 'rgba(0,0,0,0.25)'
+    ctx.fillRect(dx + SCALE, FEET_Y - 1, 10 * SCALE, SCALE)
+    drawSprite(ctx, withoutBall(frame), dx, FEET_Y - 16 * SCALE, SCALE, {
+      kit: DEFENDER_KIT,
+      flip: true,
+    })
+  }
+
   // Shadow, then runner.
   ctx.fillStyle = 'rgba(0,0,0,0.25)'
   ctx.fillRect(runnerX + SCALE, FEET_Y - 1, 10 * SCALE, SCALE)
-  drawSprite(ctx, spriteFor(f), runnerX, FEET_Y - 16 * SCALE - f.hop, SCALE)
+  const crouch = f.crouch ? SCALE : 0
+  drawSprite(ctx, spriteFor(f), runnerX, FEET_Y - 16 * SCALE - f.hop + crouch, SCALE)
+
+  // Dust, sparks and confetti in front of everything.
+  for (const p of f.particles) {
+    ctx.fillStyle = p.colour
+    ctx.fillRect(Math.round(toX(p.metres)), Math.round(FEET_Y - p.height), p.size, p.size)
+  }
+  ctx.restore()
+
+  if (f.flash > 0) {
+    ctx.fillStyle = `rgba(255,255,255,${f.flash})`
+    ctx.fillRect(0, 0, width, PITCH_HEIGHT)
+  }
 }
 
 function spriteFor(f: Frame): Sprite {

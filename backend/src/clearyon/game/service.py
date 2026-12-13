@@ -20,7 +20,7 @@ from clearyon.game.rarity import (
     static_scores,
 )
 from clearyon.game.templates import TEMPLATES
-from clearyon.models import DailyPuzzle, Guess, Player, PuzzleQuestion
+from clearyon.models import DailyPuzzle, Guess, Player, PlayerAlias, PuzzleQuestion
 
 
 def today() -> date:
@@ -33,7 +33,12 @@ def get_puzzle(session: Session, puzzle_date: date) -> DailyPuzzle | None:
 
 def match_name(session: Session, typed: str) -> NameMatch:
     """Recognise a typed name: exact, one "did you mean" suggestion, or nothing."""
+    # Every spelling a player has appeared under counts ("Matt Dufty", "Matthew Dufty").
     players = [(pid, name) for pid, name in session.execute(select(Player.id, Player.name))]
+    players += [
+        (pid, name)
+        for pid, name in session.execute(select(PlayerAlias.player_id, PlayerAlias.name))
+    ]
     return names.match_name(typed, players)
 
 
