@@ -14,6 +14,7 @@ dependencies = [
     "typer>=0.15",
     "tzdata>=2024.2",  # timezone data on Windows
     "uvicorn[standard]>=0.32",
+    "rapidfuzz>=3.14",  # typo-tolerant name matching
 ]
 
 [project.scripts]

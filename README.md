@@ -62,6 +62,9 @@ cd web; npm run lint; npm test; npm run build
 - **New question type** → add a class to `game/templates.py` and register it in `TEMPLATES`, plus a test.
 - **New column or table** → edit `models.py`, then `uv run alembic revision --autogenerate -m "what changed"` and review the generated file.
 - **Tune rarity** → `game/rarity.py` is pure functions; change them test-first.
+- **Rarest-answer tie** → `generate` flags it; choose the match winner with `uv run clearyon set-winner <question id> "<player name>"`. Until you do, tied players get try time and nobody gets match winner.
+- **Player art / pitch look** → sprites are text grids in `web/src/pitch/sprites.ts` (one character per pixel, colours in `PALETTE`); pitch layout and colours in `web/src/pitch/draw.ts`; run speed in `web/src/pitch/motion.ts`.
+- **Scoring bands** → thresholds and points live in `game/rarity.py` (`TRY_TIME`, `LINE_BREAK`, ...).
 
 ## Known limits / next steps
 

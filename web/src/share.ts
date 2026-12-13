@@ -1,20 +1,26 @@
-// Spoiler-free share text: scores only, never player names.
-import type { Question } from './api'
+// Spoiler-free share text: bands only, never player names.
+import type { BandKey, Question } from './api'
+import { formatDate } from './dates'
 import type { Results } from './storage'
 
-export function scoreEmoji(score: number | undefined): string {
-  if (score === undefined) return '⬜'
-  if (score === 0) return '🟥'
-  if (score < 50) return '🟨'
-  if (score < 90) return '🟩'
-  return '💎'
+const BAND_EMOJI: Record<BandKey, string> = {
+  match_winner: '🏆',
+  try_time: '🏉',
+  line_break: '🟩',
+  tackle_break: '🟨',
+  hit_up: '🟧',
+  time_up: '⬛',
 }
 
-export function totalScore(results: Results): number {
-  return Object.values(results).reduce((sum, r) => sum + r.score, 0)
+export function bandEmoji(key: BandKey | undefined): string {
+  return key ? BAND_EMOJI[key] : '⬜'
+}
+
+export function totalPoints(results: Results): number {
+  return Object.values(results).reduce((sum, r) => sum + r.band.points, 0)
 }
 
 export function buildShareText(date: string, questions: Question[], results: Results): string {
-  const squares = questions.map((q) => scoreEmoji(results[q.id]?.score)).join('')
-  return `Clearyon ${date}\n${squares}\nRarity ${totalScore(results)}/${questions.length * 100}`
+  const squares = questions.map((q) => bandEmoji(results[q.id]?.band.key)).join('')
+  return `Clearyon ${formatDate(date)}\n${squares}\n${totalPoints(results)}/${questions.length * 100}`
 }

@@ -5,6 +5,7 @@ its own guess was right, so nobody can read the answers from the network tab.
 """
 
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -21,20 +22,69 @@ class PuzzleOut(BaseModel):
 
 
 class PlayerOut(BaseModel):
+    # Name only, on purpose: position/years would give away hints about who fits a question.
     id: int
     name: str
-    position: str | None
-    years: str  # e.g. "2025–2026", to tell apart players with similar names
 
 
 class GuessIn(BaseModel):
-    player_id: int
+    # What the player typed. None = the 25-second timer ran out (still recorded, so it
+    # can't be retried).
+    name: str | None = Field(max_length=100)
     # Random id the browser keeps in localStorage until accounts exist.
     session_id: str = Field(min_length=8, max_length=64)
 
 
+class BandOut(BaseModel):
+    key: str  # e.g. "line_break": the frontend picks colours/animation from this
+    label: str  # e.g. "Line break"
+    points: int
+
+
 class GuessOut(BaseModel):
     correct: bool
-    score: int
-    player: PlayerOut
+    timed_out: bool
+    rarity: int  # 0-100, where in the answer set this player sits
+    band: BandOut
+    player: PlayerOut | None
     valid_answer_count: int
+
+
+class GuessResponse(BaseModel):
+    """scored: the answer counted (see `result`). Anything else records nothing and the
+    player can try again while their clock keeps running:
+    suggestion (a likely typo), not_found (no such player), invalid (real player, wrong answer).
+    """
+
+    status: Literal["scored", "suggestion", "not_found", "invalid"]
+    result: GuessOut | None = None
+    suggestion: str | None = None  # "Did you mean ...?"
+    invalid_name: str | None = None  # the player who doesn't fit
+
+
+class AnswerOut(BaseModel):
+    player: PlayerOut
+    band: BandOut
+
+
+class PickOut(BaseModel):
+    player: PlayerOut
+    percent: int  # share of correct guesses that picked this player
+
+
+class ReviewQuestionOut(BaseModel):
+    id: int
+    position: int
+    prompt: str
+    your_answer: PlayerOut | None
+    band: BandOut
+    valid_answer_count: int
+    rarest: list[AnswerOut]
+    most_picked: list[PickOut]
+
+
+class ReviewOut(BaseModel):
+    date: date
+    total_points: int
+    max_points: int
+    questions: list[ReviewQuestionOut]
