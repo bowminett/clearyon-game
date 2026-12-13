@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "uv",
+      "runtimeArgs": ["run", "--directory", "backend", "clearyon", "serve"],
+      "port": 8000
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "fnm",
+      "runtimeArgs": ["exec", "--using=v26.15.0", "npm.cmd", "run", "dev", "--prefix", "web"],
+      "port": 5173
+    }
+  ]
+}

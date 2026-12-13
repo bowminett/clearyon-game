@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Data (scraped/generated databases stay out of git)
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Node
+node_modules/
+web/dist/
+
+# Env / editor
+.env
+.env.*
+!.env.example
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store

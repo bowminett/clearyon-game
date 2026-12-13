@@ -1,0 +1,15 @@
+# Local Postgres matching production. Start with: docker compose up -d db
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: clearyon
+      POSTGRES_PASSWORD: clearyon
+      POSTGRES_DB: clearyon
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
