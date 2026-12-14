@@ -88,3 +88,34 @@ class ReviewOut(BaseModel):
     total_points: int
     max_points: int
     questions: list[ReviewQuestionOut]
+
+
+# --- Admin (tier review). Unlike the game API, these DO reveal answers: token only. ---
+
+
+class AdminAnswerOut(BaseModel):
+    player: PlayerOut
+    career_games: int  # in the data
+    prior_games_estimate: int  # guessed games before the data starts (veterans only)
+    context_games: int | None  # games in the question's context; None = career decides
+    score: int  # obscurity 0-100
+    band: BandOut  # what a guess scores now
+    auto_band: BandOut  # what the algorithm alone would give
+    set_by_hand: bool
+
+
+class AdminQuestionOut(BaseModel):
+    id: int
+    position: int
+    prompt: str
+    answers: list[AdminAnswerOut]  # rarest first
+
+
+class AdminPuzzleOut(BaseModel):
+    date: date
+    questions: list[AdminQuestionOut]
+
+
+class TierIn(BaseModel):
+    player_id: int
+    band: str | None  # None = back to the algorithm's call

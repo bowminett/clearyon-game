@@ -46,6 +46,10 @@ class Player(Base):
     debut_year: Mapped[int | None]
     final_year: Mapped[int | None]
     career_games: Mapped[int] = mapped_column(default=0)
+    # Players already playing in the first scraped season had careers before it that the
+    # data can't see. A rough, capped guess at those games, used only for rarity
+    # (see pipeline.ingest.estimate_prior_games).
+    prior_games_estimate: Mapped[int] = mapped_column(default=0, server_default="0")
 
     seasons: Mapped[list["PlayerSeason"]] = relationship(
         back_populates="player", cascade="all, delete-orphan"
@@ -119,6 +123,7 @@ class Appearance(Base):
     player_id: Mapped[int] = mapped_column(ForeignKey("players.id"), index=True)
     club_id: Mapped[int] = mapped_column(ForeignKey("clubs.id"))
     tries: Mapped[int] = mapped_column(default=0)
+    field_goals: Mapped[int] = mapped_column(default=0, server_default="0")  # 1- and 2-pointers
 
     match: Mapped[Match] = relationship()
     player: Mapped[Player] = relationship()
@@ -145,7 +150,7 @@ class PuzzleQuestion(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     puzzle_id: Mapped[int] = mapped_column(ForeignKey("daily_puzzles.id"))
-    position: Mapped[int]  # 1..5
+    position: Mapped[int]  # 1..6, one per tackle
     template_key: Mapped[str] = mapped_column(String(50))
     params: Mapped[dict[str, Any]]
     prompt: Mapped[str] = mapped_column(String(300))
@@ -155,6 +160,22 @@ class PuzzleQuestion(Base):
     )
 
     puzzle: Mapped[DailyPuzzle] = relationship(back_populates="questions")
+
+
+class TierOverride(Base):
+    """A hand-picked band for one answer to one question (set on the #admin page).
+
+    Beats the algorithm's band. Match winner isn't stored here: that's
+    `PuzzleQuestion.match_winner_player_id`, as there can only be one.
+    """
+
+    __tablename__ = "tier_overrides"
+    __table_args__ = (UniqueConstraint("question_id", "player_id"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question_id: Mapped[int] = mapped_column(ForeignKey("puzzle_questions.id"))
+    player_id: Mapped[int] = mapped_column(ForeignKey("players.id"))
+    band: Mapped[str] = mapped_column(String(20))
 
 
 class Guess(Base):

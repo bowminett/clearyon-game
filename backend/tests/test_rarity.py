@@ -10,6 +10,7 @@ from clearyon.game.rarity import (
     award,
     band_for_score,
     blend,
+    blended_scores,
     crowd_weight,
     match_winner,
     static_scores,
@@ -65,23 +66,76 @@ def test_band_thresholds(score: int, band: Band):
     assert band_for_score(score) == band
 
 
+# Scores below are obscurity (higher = rarer), as `award` and friends take them.
+
+
 def test_unique_rarest_is_match_winner():
-    games = {1: 200, 2: 100, 3: 50, 4: 2}
-    assert award(4, games) == MATCH_WINNER
-    assert award(1, games) == HIT_UP
+    scores = {1: 0, 2: 40, 3: 75, 4: 100}
+    assert award(4, scores) == MATCH_WINNER
+    assert award(1, scores) == HIT_UP
 
 
 def test_tie_without_a_choice_has_no_match_winner():
-    games = {1: 200, 2: 2, 3: 2}
-    assert match_winner(games) is None
-    assert award(2, games) == award(3, games) == TRY_TIME
+    scores = {1: 0, 2: 100, 3: 100}
+    assert match_winner(scores) is None
+    assert award(2, scores) == award(3, scores) == TRY_TIME
 
 
 def test_manual_choice_breaks_a_tie():
-    games = {1: 200, 2: 2, 3: 2}
-    assert award(3, games, chosen=3) == MATCH_WINNER
-    assert award(2, games, chosen=3) == TRY_TIME
+    scores = {1: 0, 2: 100, 3: 100}
+    assert award(3, scores, chosen=3) == MATCH_WINNER
+    assert award(2, scores, chosen=3) == TRY_TIME
 
 
 def test_choice_that_is_not_a_valid_answer_is_ignored():
-    assert match_winner({1: 5, 2: 9}, chosen=99) == 1
+    assert match_winner({1: 100, 2: 0}, chosen=99) == 1
+
+
+# --- Blending context games with career games --------------------------------------
+
+STAR, STALWART, JOURNEYMAN, NOBODY = 1, 2, 3, 4
+CAREER = {STAR: 300, STALWART: 200, JOURNEYMAN: 120, NOBODY: 3}
+AT_CLUB = {STAR: 5, STALWART: 200, JOURNEYMAN: 60, NOBODY: 3}
+
+
+def test_star_with_a_short_stint_beats_the_club_stalwart():
+    scores = blended_scores(AT_CLUB, CAREER)
+    assert scores[STAR] > scores[STALWART]
+
+
+def test_a_true_unknown_still_beats_a_famous_short_stint():
+    scores = blended_scores(AT_CLUB, CAREER)
+    assert scores[NOBODY] > scores[STAR]
+    assert award(NOBODY, scores) == MATCH_WINNER
+
+
+def test_no_context_falls_back_to_career_games():
+    scores = blended_scores(None, CAREER)
+    assert scores[STAR] == 0
+    assert scores[NOBODY] == 100
+
+
+def test_blending_breaks_career_ties():
+    career = {1: 50, 2: 50, 3: 300}
+    at_club = {1: 2, 2: 40, 3: 300}
+    assert match_winner(blended_scores(at_club, career)) == 1
+
+
+# --- Hand-set tiers ------------------------------------------------------------------
+
+
+def test_override_beats_the_algorithm():
+    scores = {1: 0, 2: 40, 3: 100}
+    assert award(1, scores, overrides={1: LINE_BREAK}) == LINE_BREAK
+
+
+def test_demoting_the_rarest_hands_match_winner_to_the_next():
+    scores = {1: 0, 2: 80, 3: 100}
+    overrides = {3: HIT_UP}
+    assert award(3, scores, overrides=overrides) == HIT_UP
+    assert award(2, scores, overrides=overrides) == MATCH_WINNER
+
+
+def test_chosen_winner_beats_an_override():
+    scores = {1: 0, 2: 100}
+    assert award(1, scores, chosen=1, overrides={1: HIT_UP}) == MATCH_WINNER

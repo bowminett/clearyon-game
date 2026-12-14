@@ -3,29 +3,55 @@
 Scores are 0-100 and relative to a question's own valid answers: 100 = the most obscure
 valid answer, 0 = the most obvious. That keeps every question on the same scale whether
 it has 10 valid answers or 400.
+
+Obscurity blends two things (see `blended_scores`): how little a player played in the
+context of the question (games for THAT club, in THAT season...) and how short their
+whole career was. A superstar's brief stint at a club is a clever answer, but not as
+clever as someone nobody has heard of.
 """
 
 from bisect import bisect_right
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 
-def static_scores(career_games: Mapping[int, int]) -> dict[int, int]:
-    """Score each valid player by how many valid players have MORE career games.
-
-    First pass at "obscurity": fewer games = rarer. Tied players get the same score.
-    Ideas for later: weight by era (pre-2000 players are rarer in memory), rep honours,
-    or games at the specific club in the question.
-    """
-    n = len(career_games)
+def _rank_scores(games: Mapping[int, int]) -> dict[int, float]:
+    """0-100 by how many of the other answers have MORE games. Ties share a score."""
+    n = len(games)
     if n == 0:
         return {}
     if n == 1:
-        return dict.fromkeys(career_games, 100)
-    ordered = sorted(career_games.values())
+        return dict.fromkeys(games, 100.0)
+    ordered = sorted(games.values())
+    return {pid: 100 * (n - bisect_right(ordered, g)) / (n - 1) for pid, g in games.items()}
+
+
+def static_scores(games: Mapping[int, int]) -> dict[int, int]:
+    """Score each answer by games played alone: fewer games = rarer."""
+    return {pid: round(score) for pid, score in _rank_scores(games).items()}
+
+
+CONTEXT_WEIGHT = 0.7  # share of the score from games in the question's context
+
+
+def blended_scores(
+    relevant: Mapping[int, int] | None,
+    career: Mapping[int, int],
+    context_weight: float = CONTEXT_WEIGHT,
+) -> dict[int, float]:
+    """Obscurity of each valid answer, mixing context games with career games.
+
+    relevant: games that fit the question (e.g. games for that club), or None when the
+    question has no useful context (everyone played exactly one grand final), in which
+    case career games decide alone. Both maps must have the same keys.
+    """
+    career_scores = _rank_scores(career)
+    if relevant is None:
+        return career_scores
+    context_scores = _rank_scores(relevant)
     return {
-        pid: round(100 * (n - bisect_right(ordered, games)) / (n - 1))
-        for pid, games in career_games.items()
+        pid: context_weight * context_scores[pid] + (1 - context_weight) * career_scores[pid]
+        for pid in career
     }
 
 
@@ -73,30 +99,48 @@ def band_for_score(score: int) -> Band:
     return next(b for b in SCORING_BANDS if score >= b.min_score)
 
 
-def rarest_players(career_games: Mapping[int, int]) -> set[int]:
-    """Every valid answer tied for the fewest games."""
-    if not career_games:
+# Below, `scores` maps each valid answer to its obscurity (0-100, higher = rarer).
+
+
+def rarest_players(scores: Mapping[int, float]) -> set[int]:
+    """Every valid answer tied for the highest obscurity."""
+    if not scores:
         return set()
-    fewest = min(career_games.values())
-    return {pid for pid, games in career_games.items() if games == fewest}
+    top = max(scores.values())
+    return {pid for pid, score in scores.items() if score == top}
 
 
-def match_winner(career_games: Mapping[int, int], chosen: int | None = None) -> int | None:
+def _unset(scores: Mapping[int, float], overridden: Collection[int]) -> dict[int, float]:
+    return {pid: s for pid, s in scores.items() if pid not in overridden}
+
+
+def match_winner(
+    scores: Mapping[int, float], chosen: int | None = None, overridden: Collection[int] = ()
+) -> int | None:
     """The one answer worth 100.
 
-    A manually chosen winner always wins. Otherwise only a UNIQUE rarest answer does;
-    a tie with nobody chosen means no match winner for that question.
+    A manually chosen winner always wins. Otherwise only a UNIQUE rarest answer does
+    (among answers you haven't placed by hand); a tie with nobody chosen means no match
+    winner for that question.
     """
-    if chosen is not None and chosen in career_games:
+    if chosen is not None and chosen in scores:
         return chosen
-    rarest = rarest_players(career_games)
+    rarest = rarest_players(_unset(scores, overridden))
     return next(iter(rarest)) if len(rarest) == 1 else None
 
 
-def award(player_id: int, career_games: Mapping[int, int], chosen: int | None = None) -> Band:
-    """Band for a CORRECT answer."""
-    if player_id == match_winner(career_games, chosen):
+def award(
+    player_id: int,
+    scores: Mapping[int, float],
+    chosen: int | None = None,
+    overrides: Mapping[int, Band] | None = None,
+) -> Band:
+    """Band for a CORRECT answer. `overrides`: bands you set by hand, which always win."""
+    overrides = overrides or {}
+    if player_id == match_winner(scores, chosen, overrides):
         return MATCH_WINNER
-    if player_id in rarest_players(career_games):
+    if player_id in overrides:
+        return overrides[player_id]
+    if player_id in rarest_players(_unset(scores, overrides)):
         return TRY_TIME  # tied for rarest but not the chosen winner
-    return band_for_score(static_scores(career_games)[player_id])
+    return band_for_score(round(scores[player_id]))

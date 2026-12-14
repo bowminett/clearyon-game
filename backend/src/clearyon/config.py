@@ -21,13 +21,16 @@ class Settings(BaseSettings):
 
     # The scraper's output, read-only. Lives next to this repo by default.
     raw_db_path: Path = REPO_ROOT.parent / "nrl-scraper" / "nrl.db"
-    # Only keep the most recent N seasons the scraper has. None = keep everything.
-    season_window: int | None = 10
+    # Only keep the most recent N seasons the scraper has. None = keep everything (the
+    # default: career totals need the whole history; questions still lean recent).
+    season_window: int | None = None
+    # Password for the tier review page (web #admin). Unset = the admin API is off.
+    admin_token: str | None = None
     database_url: str = f"sqlite:///{(DATA_DIR / 'clearyon.db').as_posix()}"
     cors_origins: list[str] = ["http://localhost:5173"]
     # The "day" of the daily puzzle rolls over at midnight in this timezone.
     timezone: str = "Australia/Sydney"
-    questions_per_puzzle: int = 5
+    questions_per_puzzle: int = 6  # a six-tackle set
     min_answers_per_question: int = 6
 
     @property

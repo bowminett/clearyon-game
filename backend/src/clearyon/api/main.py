@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from clearyon.api import admin
 from clearyon.api.routes import router
 from clearyon.config import get_settings
 
@@ -13,9 +14,10 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=get_settings().cors_origins,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "X-Admin-Token"],
     )
     app.include_router(router)
+    app.include_router(admin.router)
     return app
 
 

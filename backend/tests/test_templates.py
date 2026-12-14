@@ -1,7 +1,18 @@
+import random
+
+import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from clearyon.game.templates import PlayedForBoth, ScoredTryForClubInSeason
+from clearyon.game.templates import (
+    NoQuestionError,
+    PlayedForBoth,
+    PlayedForClubInSeason,
+    PremiershipWithClub,
+    ScoredTryForClubInSeason,
+    answer_games,
+    pick_season,
+)
 from clearyon.models import Club, Player
 from clearyon.pipeline.ingest import load_rows
 from tests.conftest import row
@@ -39,3 +50,61 @@ def test_scored_try_only_counts_that_club_and_season(session: Session):
     )
     params = {"club_id": _club(session, "Storm"), "season": 2025}
     assert ScoredTryForClubInSeason().valid_player_ids(session, params) == {_ids(session)["Scorer"]}
+
+
+def test_relevant_games_count_only_the_question_context(session: Session):
+    load_rows(
+        session,
+        [
+            row("Star", "Storm", 2024, games=25),
+            row("Star", "Eels", 2025, games=3),
+            row("Eels lifer", "Eels", 2024, games=24),
+            row("Eels lifer", "Eels", 2025, games=22),
+        ],
+    )
+    ids = _ids(session)
+    eels = _club(session, "Eels")
+    assert PremiershipWithClub().relevant_games(session, {"club_id": eels}) == {
+        ids["Star"]: 3,
+        ids["Eels lifer"]: 46,
+    }
+    in_season = PlayedForClubInSeason().relevant_games(session, {"club_id": eels, "season": 2025})
+    assert in_season == {ids["Star"]: 3, ids["Eels lifer"]: 22}
+
+
+def test_answer_games_pairs_career_and_context(session: Session):
+    load_rows(
+        session,
+        [row("Star", "Storm", 2024, games=25), row("Star", "Eels", 2025, games=3)],
+    )
+    eels = _club(session, "Eels")
+    career, relevant = answer_games(session, "club_in_season", {"club_id": eels, "season": 2025})
+    star = _ids(session)["Star"]
+    assert career == {star: 28 + 100}  # 2024 is this data's first season: veteran bump
+    assert relevant == {star: 3}
+
+
+def test_season_picks_lean_recent():
+    seasons = list(range(2010, 2027))  # 17 seasons: the latest 10 are "recent"
+    rng = random.Random(1)
+    picks = [pick_season(rng, seasons) for _ in range(5000)]
+    recent_share = sum(p >= 2017 for p in picks) / len(picks)
+    assert 0.80 < recent_share < 0.90  # 10 / (10 + 7 * 0.25) = 0.85
+    assert min(picks) == 2010  # throwbacks still happen
+
+
+def test_no_seasons_means_no_question():
+    with pytest.raises(NoQuestionError):
+        pick_season(random.Random(0), [])
+
+
+def test_rarity_counts_veterans_estimated_games(session: Session):
+    load_rows(
+        session,
+        [row("Veteran", "Eels", 2010, games=20), row("Newcomer", "Eels", 2011, games=30)],
+    )
+    eels = _club(session, "Eels")
+    params = {"club_id": eels, "position": "Prop"}
+    career, _ = answer_games(session, "position_at_club", params)
+    ids = _ids(session)
+    assert career == {ids["Veteran"]: 20 + 80, ids["Newcomer"]: 30}

@@ -13,10 +13,10 @@ def _todays_puzzle(seeded: Session) -> DailyPuzzle:
 
 
 def _valid_and_invalid(seeded: Session, q: PuzzleQuestion) -> tuple[Player, Player]:
-    games = service.answer_games(seeded, q)
-    valid_id = max(games, key=lambda pid: games[pid])  # most games: the "obvious" answer
+    scores = service.answer_scores(seeded, q)
+    valid_id = min(scores, key=lambda pid: scores[pid])  # least obscure: the "obvious" answer
     valid = seeded.get(Player, valid_id)
-    invalid = next(p for p in seeded.query(Player) if p.id not in games)
+    invalid = next(p for p in seeded.query(Player) if p.id not in scores)
     assert valid is not None
     return valid, invalid
 
@@ -32,7 +32,7 @@ def test_health(client: TestClient):
 def test_todays_puzzle_does_not_leak_answers(client: TestClient, seeded: Session):
     _todays_puzzle(seeded)
     body = client.get("/api/puzzles/today").json()
-    assert len(body["questions"]) == 5
+    assert len(body["questions"]) == 6
     assert set(body["questions"][0]) == {"id", "position", "prompt"}
 
 
@@ -63,7 +63,8 @@ def test_obvious_answer_is_a_hit_up_and_second_guess_is_rejected(
 def test_typo_gets_a_suggestion_and_is_not_recorded(client: TestClient, seeded: Session):
     q = _todays_puzzle(seeded).questions[0]
     valid, _ = _valid_and_invalid(seeded, q)
-    typo = valid.name[:-3] + valid.name[-2:]  # drop one letter near the end
+    # Drop a letter from the first name (seeded names end in numbers: don't touch those).
+    typo = valid.name[:2] + valid.name[3:]
 
     body = _guess(client, q, typo).json()
     assert body["status"] == "suggestion"
@@ -102,20 +103,20 @@ def test_timeout_is_recorded_and_cannot_be_retried(client: TestClient, seeded: S
     assert _guess(client, q, valid.name).status_code == 409
 
 
-def test_review_is_locked_until_all_five_are_answered(client: TestClient, seeded: Session):
+def test_review_is_locked_until_every_tackle_is_answered(client: TestClient, seeded: Session):
     puzzle = _todays_puzzle(seeded)
     url = f"/api/puzzles/{puzzle.puzzle_date}/review"
-    for q in puzzle.questions[:4]:
+    for q in puzzle.questions[:-1]:
         _guess(client, q, None)
     assert client.get(url, params={"session_id": SESSION_ID}).status_code == 403
 
-    valid, _ = _valid_and_invalid(seeded, puzzle.questions[4])
-    _guess(client, puzzle.questions[4], valid.name)
+    valid, _ = _valid_and_invalid(seeded, puzzle.questions[-1])
+    _guess(client, puzzle.questions[-1], valid.name)
     body = client.get(url, params={"session_id": SESSION_ID}).json()
 
-    assert body["total_points"] == 10  # four timeouts + one hit-up
-    assert body["max_points"] == 500
-    last = body["questions"][4]
+    assert body["total_points"] == 10  # five timeouts + one hit-up
+    assert body["max_points"] == 600
+    last = body["questions"][-1]
     assert last["your_answer"]["id"] == valid.id
     assert 1 <= len(last["rarest"]) <= 3
     assert last["most_picked"] == [{"player": last["your_answer"], "percent": 100}]

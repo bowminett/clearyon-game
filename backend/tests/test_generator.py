@@ -8,9 +8,9 @@ from clearyon.game.templates import TEMPLATES
 DAY = date(2026, 3, 1)
 
 
-def test_builds_five_valid_questions(seeded: Session):
+def test_builds_a_six_tackle_set(seeded: Session):
     puzzle = generate_puzzle(seeded, DAY)
-    assert [q.position for q in puzzle.questions] == [1, 2, 3, 4, 5]
+    assert [q.position for q in puzzle.questions] == [1, 2, 3, 4, 5, 6]
     for q in puzzle.questions:
         assert len(TEMPLATES[q.template_key].valid_player_ids(seeded, q.params)) >= 3
 

@@ -1,0 +1,74 @@
+"""Tier review: see every valid answer the algorithm sorted, and move players by hand.
+
+Off unless CLEARYON_ADMIN_TOKEN is set. Every request must send it in X-Admin-Token.
+"""
+
+from datetime import date
+from secrets import compare_digest
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Header, HTTPException, status
+
+from clearyon.api.routes import DbSession, _band_out, _player_out
+from clearyon.api.schemas import AdminAnswerOut, AdminPuzzleOut, AdminQuestionOut, TierIn
+from clearyon.config import Settings, get_settings
+from clearyon.game import service
+from clearyon.models import Player, PuzzleQuestion
+
+
+def require_admin(
+    settings: Annotated[Settings, Depends(get_settings)],
+    x_admin_token: Annotated[str | None, Header()] = None,
+) -> None:
+    if not settings.admin_token:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Admin is off: set CLEARYON_ADMIN_TOKEN")
+    if x_admin_token is None or not compare_digest(x_admin_token, settings.admin_token):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong admin password")
+
+
+router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+
+
+def _question_out(session: DbSession, question: PuzzleQuestion) -> AdminQuestionOut:
+    tiers = service.question_tiers(session, question)
+    answers = []
+    for pid in sorted(tiers.scores, key=lambda p: (-tiers.band(p).points, -tiers.scores[p])):
+        player = session.get_one(Player, pid)
+        answers.append(
+            AdminAnswerOut(
+                player=_player_out(player),
+                career_games=player.career_games,
+                prior_games_estimate=player.prior_games_estimate,
+                context_games=tiers.relevant[pid] if tiers.relevant is not None else None,
+                score=round(tiers.scores[pid]),
+                band=_band_out(tiers.band(pid)),
+                auto_band=_band_out(tiers.auto_band(pid)),
+                set_by_hand=tiers.is_set_by_hand(pid),
+            )
+        )
+    return AdminQuestionOut(
+        id=question.id, position=question.position, prompt=question.prompt, answers=answers
+    )
+
+
+@router.get("/puzzles/{puzzle_date}")
+def puzzle_tiers(puzzle_date: date, session: DbSession) -> AdminPuzzleOut:
+    # Any date, including future ones: the point is to review puzzles before they go out.
+    puzzle = service.get_puzzle(session, puzzle_date)
+    if puzzle is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No puzzle generated for that date")
+    return AdminPuzzleOut(
+        date=puzzle.puzzle_date, questions=[_question_out(session, q) for q in puzzle.questions]
+    )
+
+
+@router.post("/questions/{question_id}/tiers")
+def set_tier(question_id: int, body: TierIn, session: DbSession) -> AdminQuestionOut:
+    question = session.get(PuzzleQuestion, question_id)
+    if question is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
+    try:
+        service.set_tier(session, question, body.player_id, body.band)
+    except ValueError as err:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from None
+    return _question_out(session, question)

@@ -9,13 +9,14 @@ The ONLY scraper-specific parts are the SQL queries below. If the scraper's sche
 changes, update those; everything after them is shared with the seed data and tested.
 """
 
+import csv
 import sqlite3
 from collections import Counter
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, replace
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from clearyon.models import Appearance, Club, Match, Player, PlayerAlias, PlayerSeason
@@ -64,11 +65,21 @@ SELECT
     {MATCH_KEY}     AS match_external_id,
     {PLAYER_KEY}    AS player_external_id,
     Team            AS club,
-    SUM(Tries)      AS tries
+    SUM(Tries)      AS tries,
+    SUM(COALESCE("1 Point Field Goals", 0) + COALESCE("2 Point Field Goals", 0)) AS field_goals
 FROM player_stats
 WHERE "Mins Played" > 0 AND "Player ID" IS NOT NULL AND "Match ID" IS NOT NULL
 GROUP BY match_external_id, player_external_id, Team
 """
+
+# nrl.com sometimes gives one player two ids. Each line maps the extra id to the kept one.
+PLAYER_MERGES_CSV = Path(__file__).with_name("player_merges.csv")
+
+# Veterans: someone already playing in the first scraped season gets PRIOR_GAMES_PER_GAME
+# estimated earlier games per game that season, capped. A full-time first-grader then
+# (an obvious star) stops looking rare; a fringe player from back then stays a bit rare.
+PRIOR_GAMES_PER_GAME = 4
+PRIOR_GAMES_CAP = 100
 
 # Squad roles rather than positions on the field: ignored when picking a player's position.
 BENCH_ROLES = frozenset({"Interchange", "Reserve", "Replacement"})
@@ -104,6 +115,7 @@ class AppearanceRow:
     player_external_id: str
     club: str
     tries: int = 0
+    field_goals: int = 0
 
 
 @dataclass(frozen=True)
@@ -135,6 +147,29 @@ def read_matches(raw_db: Path) -> list[MatchRow]:
 
 def read_appearances(raw_db: Path) -> list[AppearanceRow]:
     return [AppearanceRow(**r) for r in _query(raw_db, RAW_APPEARANCES_SQL)]
+
+
+def read_merges(path: Path = PLAYER_MERGES_CSV) -> dict[str, str]:
+    with path.open(newline="", encoding="utf-8") as f:
+        return {r["duplicate_id"]: r["keep_id"] for r in csv.DictReader(f)}
+
+
+def merge_seasons(rows: Iterable[SeasonRow], merges: Mapping[str, str]) -> list[SeasonRow]:
+    return [
+        replace(r, external_id=merges[r.external_id]) if r.external_id in merges else r
+        for r in rows
+    ]
+
+
+def merge_appearances(
+    rows: Iterable[AppearanceRow], merges: Mapping[str, str]
+) -> list[AppearanceRow]:
+    return [
+        replace(r, player_external_id=merges[r.player_external_id])
+        if r.player_external_id in merges
+        else r
+        for r in rows
+    ]
 
 
 def load_rows(session: Session, rows: Iterable[SeasonRow]) -> int:
@@ -233,17 +268,26 @@ def load_matches(
     session.add_all(matches.values())
     session.flush()
 
-    appearances = [
-        Appearance(
-            match_id=matches[a.match_external_id].id,
-            player_id=players[a.player_external_id],
+    # Keyed by (match, player): merged ids can put one player in a match twice.
+    appearances: dict[tuple[int, int], Appearance] = {}
+    for a in appearance_rows:
+        if a.match_external_id not in matches or a.player_external_id not in players:
+            continue
+        if a.club not in clubs:
+            continue
+        key = (matches[a.match_external_id].id, players[a.player_external_id])
+        if key in appearances:
+            appearances[key].tries += a.tries or 0
+            appearances[key].field_goals += a.field_goals or 0
+            continue
+        appearances[key] = Appearance(
+            match_id=key[0],
+            player_id=key[1],
             club_id=clubs[a.club].id,
             tries=a.tries or 0,
+            field_goals=a.field_goals or 0,
         )
-        for a in appearance_rows
-        if a.match_external_id in matches and a.player_external_id in players and a.club in clubs
-    ]
-    session.add_all(appearances)
+    session.add_all(appearances.values())
     session.commit()
     return len(matches), len(appearances)
 
@@ -255,7 +299,12 @@ def _main_position(games_by_position: Counter[str]) -> str | None:
     return best[0][0] if best else None
 
 
+def estimate_prior_games(games_in_first_season: int) -> int:
+    return min(PRIOR_GAMES_CAP, PRIOR_GAMES_PER_GAME * games_in_first_season)
+
+
 def recompute_player_totals(session: Session) -> None:
+    first_season = session.scalar(select(func.min(PlayerSeason.season)))
     for player in session.scalars(select(Player)):
         seasons = player.seasons
         if not seasons:
@@ -263,6 +312,11 @@ def recompute_player_totals(session: Session) -> None:
         player.debut_year = min(s.season for s in seasons)
         player.final_year = max(s.season for s in seasons)
         player.career_games = sum(s.games for s in seasons)
+        player.prior_games_estimate = (
+            estimate_prior_games(sum(s.games for s in seasons if s.season == first_season))
+            if player.debut_year == first_season
+            else 0
+        )
         by_position: Counter[str] = Counter()
         for s in seasons:
             if s.position:
@@ -278,10 +332,17 @@ def latest_seasons(rows: list[SeasonRow], window: int | None) -> list[SeasonRow]
     return [r for r in rows if r.season > newest - window]
 
 
-def ingest(session: Session, raw_db: Path, season_window: int | None = None) -> IngestResult:
-    rows = latest_seasons(read_raw(raw_db), season_window)
+def ingest(
+    session: Session,
+    raw_db: Path,
+    season_window: int | None = None,
+    merges: Mapping[str, str] | None = None,
+) -> IngestResult:
+    merges = read_merges() if merges is None else merges
+    rows = latest_seasons(merge_seasons(read_raw(raw_db), merges), season_window)
     n_rows = load_rows(session, rows)
     kept = {r.season for r in rows}
     match_rows = [m for m in read_matches(raw_db) if m.season in kept]
-    n_matches, n_appearances = load_matches(session, match_rows, read_appearances(raw_db))
+    appearance_rows = merge_appearances(read_appearances(raw_db), merges)
+    n_matches, n_appearances = load_matches(session, match_rows, appearance_rows)
     return IngestResult(n_rows, n_matches, n_appearances)

@@ -90,4 +90,4 @@ def test_generator_skips_templates_without_data(seeded: Session):
     from datetime import date
 
     puzzle = generate_puzzle(seeded, date(2026, 1, 1))
-    assert len(puzzle.questions) == 5
+    assert len(puzzle.questions) == 6
