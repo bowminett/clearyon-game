@@ -95,6 +95,7 @@ export default function App() {
         <button type="button" className="primary" onClick={() => setStarted(true)} autoFocus>
           Kick off
         </button>
+        <p className="data-note muted">Built on NRL.com match stats, 2010 onwards.</p>
       </section>
     )
   } else {

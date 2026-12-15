@@ -4,7 +4,7 @@ Note what is NOT here: the list of valid answers. The client only ever learns wh
 its own guess was right, so nobody can read the answers from the network tab.
 """
 
-from datetime import date
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -87,6 +87,9 @@ class ReviewOut(BaseModel):
     date: date
     total_points: int
     max_points: int
+    players: int  # finished this set, you included
+    beat_percent: int | None  # % of the other players you beat; None = nobody else yet
+    next_puzzle_at: datetime  # when the next set goes live (midnight, Sydney time)
     questions: list[ReviewQuestionOut]
 
 

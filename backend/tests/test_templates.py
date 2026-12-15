@@ -101,10 +101,21 @@ def test_no_seasons_means_no_question():
 def test_rarity_counts_veterans_estimated_games(session: Session):
     load_rows(
         session,
-        [row("Veteran", "Eels", 2010, games=20), row("Newcomer", "Eels", 2011, games=30)],
+        [
+            row("Veteran", "Eels", 2010, games=20),
+            row("Veteran", "Storm", 2011, games=10),
+            row("Newcomer", "Eels", 2011, games=20),
+            row("Newcomer", "Storm", 2012, games=10),
+        ],
     )
-    eels = _club(session, "Eels")
-    params = {"club_id": eels, "position": "Prop"}
-    career, _ = answer_games(session, "position_at_club", params)
+    params = {"club_a_id": _club(session, "Eels"), "club_b_id": _club(session, "Storm")}
+    career, _ = answer_games(session, "played_for_both", params)
     ids = _ids(session)
-    assert career == {ids["Veteran"]: 20 + 80, ids["Newcomer"]: 30}
+    assert career == {ids["Veteran"]: 30 + 80, ids["Newcomer"]: 30}
+
+
+def test_specific_season_questions_stay_recent():
+    seasons = list(range(2010, 2027))
+    rng = random.Random(3)
+    picks = {pick_season(rng, seasons, max_back=2) for _ in range(500)}
+    assert picks == {2025, 2026}

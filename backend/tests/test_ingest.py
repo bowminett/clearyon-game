@@ -158,3 +158,11 @@ def test_first_season_veterans_get_estimated_earlier_games(session: Session):
     assert estimates == {"Star": 100, "Fringe": 12, "Rookie": 0}  # 4 per game, capped at 100
     star = session.scalars(select(Player).where(Player.name == "Star")).one()
     assert star.career_games == 45  # the real count is untouched
+
+
+def test_names_get_plain_apostrophes():
+    from clearyon.pipeline.ingest import clean_name
+
+    assert clean_name("Izaac Tu\u2019itupou Thompson") == "Izaac Tu'itupou Thompson"
+    assert clean_name("Izaac Tu\ufffditupou Thompson") == "Izaac Tu'itupou Thompson"
+    assert clean_name("  Joe   Bloggs ") == "Joe Bloggs"

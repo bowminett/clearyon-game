@@ -2,9 +2,9 @@
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from clearyon.config import get_settings
@@ -34,6 +34,13 @@ from clearyon.models import (
 
 def today() -> date:
     return datetime.now(get_settings().tz).date()
+
+
+def next_puzzle_at(now: datetime | None = None) -> datetime:
+    """When the next set goes live: the coming midnight in the game's timezone (AEDT)."""
+    tz = get_settings().tz
+    local = (now or datetime.now(tz)).astimezone(tz)
+    return datetime.combine(local.date() + timedelta(days=1), time(), tzinfo=tz)
 
 
 def get_puzzle(session: Session, puzzle_date: date) -> DailyPuzzle | None:
@@ -207,6 +214,28 @@ def review(session: Session, puzzle: DailyPuzzle, session_id: str) -> list[Quest
     if len(guesses) < len(puzzle.questions):
         raise NotFinishedError
     return [_review_question(session, q, guesses[q.id]) for q in puzzle.questions]
+
+
+@dataclass(frozen=True)
+class Standing:
+    players: int  # everyone who finished this set, you included
+    beat_percent: int | None  # share of the others you scored more than; None = only you
+
+
+def standing(session: Session, puzzle: DailyPuzzle, session_id: str) -> Standing:
+    """How your total compares with everyone else who finished the same set."""
+    ids = [q.id for q in puzzle.questions]
+    rows = session.execute(
+        select(Guess.session_id, func.sum(Guess.points), func.count())
+        .where(Guess.question_id.in_(ids))
+        .group_by(Guess.session_id)
+    )
+    totals = {sid: total for sid, total, answered in rows if answered == len(ids)}
+    mine = totals.pop(session_id, None)
+    if mine is None or not totals:
+        return Standing(players=len(totals) + (mine is not None), beat_percent=None)
+    beaten = sum(total < mine for total in totals.values())
+    return Standing(players=len(totals) + 1, beat_percent=round(100 * beaten / len(totals)))
 
 
 def _review_question(session: Session, question: PuzzleQuestion, guess: Guess) -> QuestionReview:

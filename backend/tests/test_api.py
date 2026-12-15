@@ -120,3 +120,36 @@ def test_review_is_locked_until_every_tackle_is_answered(client: TestClient, see
     assert last["your_answer"]["id"] == valid.id
     assert 1 <= len(last["rarest"]) <= 3
     assert last["most_picked"] == [{"player": last["your_answer"], "percent": 100}]
+
+
+def test_review_says_how_many_players_you_beat(client: TestClient, seeded: Session):
+    puzzle = _todays_puzzle(seeded)
+    url = f"/api/puzzles/{puzzle.puzzle_date}/review"
+    # Three other players: two time out everywhere, one gets a hit-up on the last question.
+    for sid in ("other-player-1", "other-player-2", "other-player-3"):
+        for q in puzzle.questions[:-1]:
+            _guess(client, q, None, sid)
+    for sid in ("other-player-1", "other-player-2"):
+        _guess(client, puzzle.questions[-1], None, sid)
+    valid, _ = _valid_and_invalid(seeded, puzzle.questions[-1])
+    _guess(client, puzzle.questions[-1], valid.name, "other-player-3")
+
+    first = client.get(url, params={"session_id": "other-player-1"}).json()
+    assert (first["players"], first["beat_percent"]) == (3, 0)  # only the 3 who finished
+
+    for q in puzzle.questions:  # you: a hit-up on every question
+        v, _ = _valid_and_invalid(seeded, q)
+        _guess(client, q, v.name)
+    body = client.get(url, params={"session_id": SESSION_ID}).json()
+    assert (body["players"], body["beat_percent"]) == (4, 100)
+    assert body["next_puzzle_at"].endswith("+11:00") or body["next_puzzle_at"].endswith("+10:00")
+
+
+def test_beat_percent_is_empty_when_you_played_alone(client: TestClient, seeded: Session):
+    puzzle = _todays_puzzle(seeded)
+    for q in puzzle.questions:
+        _guess(client, q, None)
+    body = client.get(
+        f"/api/puzzles/{puzzle.puzzle_date}/review", params={"session_id": SESSION_ID}
+    )
+    assert (body.json()["players"], body.json()["beat_percent"]) == (1, None)

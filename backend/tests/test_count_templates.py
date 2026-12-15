@@ -15,6 +15,7 @@ from clearyon.game.templates import (
     LostGrandFinal,
     OneClubPlayer,
     PlayedAlongside,
+    PositionAtClub,
     TriesForClub,
     TriesInASeason,
 )
@@ -43,11 +44,11 @@ def league(session: Session) -> Session:
         "r1", 2024, 1, "regular", "Eels", "Storm", 20, 10
     )
     appearances = [
-        AppearanceRow("gf", "Winger", "Storm", tries=3),
-        AppearanceRow("gf", "Lifer", "Eels", tries=1, field_goals=1),
-        AppearanceRow("gf", "Two Club", "Eels"),
-        AppearanceRow("r1", "Lifer", "Eels"),
-        AppearanceRow("r1", "Two Club", "Eels"),
+        AppearanceRow("gf", "Winger", "Storm", tries=3, position="Winger"),
+        AppearanceRow("gf", "Lifer", "Eels", tries=1, field_goals=1, position="Lock"),
+        AppearanceRow("gf", "Two Club", "Eels", position="Interchange"),
+        AppearanceRow("r1", "Lifer", "Eels", position="Hooker"),
+        AppearanceRow("r1", "Two Club", "Eels", position="Lock"),
         AppearanceRow("r1", "Winger", "Storm"),
     ]
     load_matches(session, matches, appearances)
@@ -116,3 +117,13 @@ def test_played_alongside_counts_games_together(league: Session):
     two_club = next(iter(_ids(league, "Two Club")))
     assert PlayedAlongside().valid_player_ids(league, params) == {two_club}  # not himself
     assert PlayedAlongside().relevant_games(league, params) == {two_club: 2}
+
+
+def test_position_counts_every_start_not_just_the_usual_spot(league: Session):
+    eels = _club(league, "Eels")
+    lock = PositionAtClub().valid_player_ids(league, {"club_id": eels, "position": "Lock"})
+    assert lock == _ids(league, "Lifer", "Two Club")
+    hooker = PositionAtClub().valid_player_ids(league, {"club_id": eels, "position": "Hooker"})
+    assert hooker == _ids(league, "Lifer")  # one start there is enough
+    bench = PositionAtClub().valid_player_ids(league, {"club_id": eels, "position": "Interchange"})
+    assert bench == _ids(league, "Two Club")  # (bench roles are never asked about)

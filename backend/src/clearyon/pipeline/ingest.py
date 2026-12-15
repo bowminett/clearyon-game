@@ -65,6 +65,7 @@ SELECT
     {MATCH_KEY}     AS match_external_id,
     {PLAYER_KEY}    AS player_external_id,
     Team            AS club,
+    MAX(Position)   AS position,
     SUM(Tries)      AS tries,
     SUM(COALESCE("1 Point Field Goals", 0) + COALESCE("2 Point Field Goals", 0)) AS field_goals
 FROM player_stats
@@ -116,6 +117,7 @@ class AppearanceRow:
     club: str
     tries: int = 0
     field_goals: int = 0
+    position: str | None = None
 
 
 @dataclass(frozen=True)
@@ -134,8 +136,20 @@ def _query(raw_db: Path, sql: str) -> list[dict]:
         return [dict(r) for r in conn.execute(sql)]
 
 
+# Curly apostrophes (and the replacement character, if one ever slips through) become "'",
+# so one player's spellings look the same ("Tu’itupou" vs "Tu'itupou").
+_APOSTROPHES = str.maketrans({"\u2019": "'", "\u2018": "'", "\ufffd": "'"})
+
+
+def clean_name(name: str) -> str:
+    """Tidy scraped names: plain apostrophes, single spaces."""
+    return " ".join(name.translate(_APOSTROPHES).split())
+
+
 def read_raw(raw_db: Path) -> list[SeasonRow]:
-    return [SeasonRow(**r) for r in _query(raw_db, RAW_SEASONS_SQL)]
+    return [
+        SeasonRow(**{**r, "name": clean_name(r["name"])}) for r in _query(raw_db, RAW_SEASONS_SQL)
+    ]
 
 
 def read_matches(raw_db: Path) -> list[MatchRow]:
@@ -286,6 +300,7 @@ def load_matches(
             club_id=clubs[a.club].id,
             tries=a.tries or 0,
             field_goals=a.field_goals or 0,
+            position=a.position,
         )
     session.add_all(appearances.values())
     session.commit()

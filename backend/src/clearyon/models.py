@@ -124,6 +124,8 @@ class Appearance(Base):
     club_id: Mapped[int] = mapped_column(ForeignKey("clubs.id"))
     tries: Mapped[int] = mapped_column(default=0)
     field_goals: Mapped[int] = mapped_column(default=0, server_default="0")  # 1- and 2-pointers
+    # Where they lined up that game: "Hooker", or a bench role like "Interchange".
+    position: Mapped[str | None] = mapped_column(String(30))
 
     match: Mapped[Match] = relationship()
     player: Mapped[Player] = relationship()

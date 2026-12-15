@@ -25,6 +25,12 @@ REGULAR = "regular"
 # THROWBACK_WEIGHT^-1 times as likely as an older one (with 2010-2026, ~85% are recent).
 RECENT_SEASONS = 10
 THROWBACK_WEIGHT = 0.25
+# And the more specific the question, the less far back it may go: nobody remembers who
+# scored against the Titans in 2010. Seasons back from the latest, counting it as 1.
+TRY_AGAINST_SEASONS_BACK = 2
+TRY_FOR_CLUB_SEASONS_BACK = 3
+CLUB_IN_SEASON_SEASONS_BACK = 5
+# Grand finals are one famous match each, so they may go back through all the data.
 
 
 class NoQuestionError(Exception):
@@ -72,12 +78,16 @@ def pick_season(
     seasons: list[int],
     recent: int = RECENT_SEASONS,
     throwback_weight: float = THROWBACK_WEIGHT,
+    max_back: int | None = None,
 ) -> int:
-    """A season to ask about, favouring the latest `recent` seasons."""
+    """A season to ask about, favouring the latest `recent` seasons.
+
+    max_back: only the latest N seasons are allowed at all (None = any season).
+    """
     if not seasons:
         raise NoQuestionError
-    ordered = sorted(set(seasons))
-    newest = ordered[-1]
+    newest = max(seasons)
+    ordered = sorted({s for s in seasons if max_back is None or s > newest - max_back})
     weights = [1.0 if s > newest - recent else throwback_weight for s in ordered]
     return rng.choices(ordered, weights)[0]
 
@@ -116,6 +126,9 @@ class PlayedForBoth:
 
 
 class PositionAtClub:
+    """Started at least one game in that position for that club (from each game's lineup,
+    so utility players count wherever they lined up, not just their usual position)."""
+
     key: ClassVar[str] = "position_at_club"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
@@ -124,37 +137,43 @@ class PositionAtClub:
         club = _random_club(rng, session)
         positions = sorted(
             p
-            for p in session.scalars(select(Player.position).distinct())
+            for p in session.scalars(select(Appearance.position).distinct())
             if p and p not in BENCH_ROLES
         )
-        return {"club_id": club.id, "club": club.name, "position": rng.choice(positions)}
+        return {"club_id": club.id, "club": club.name, "position": _choice(rng, positions)}
 
     def prompt(self, params: Params) -> str:
-        return f"Name a {params['position']} who played for the {params['club']}"
+        return (
+            f"Name a player who started a game at {params['position']} for the {params['club']} "
+            "(starting jersey only: off the bench or moving mid-game doesn't count)"
+        )
+
+    def _starts(self, params: Params) -> Select[int, int]:
+        return (
+            select(Appearance.player_id, func.count())
+            .where(Appearance.club_id == params["club_id"])
+            .where(Appearance.position == params["position"])
+            .group_by(Appearance.player_id)
+        )
 
     def valid_player_ids(self, session: Session, params: Params) -> set[int]:
-        stmt = (
-            select(PlayerSeason.player_id)
-            .distinct()
-            .join(Player)
-            .where(PlayerSeason.club_id == params["club_id"])
-            .where(Player.position == params["position"])
-        )
-        return set(session.scalars(stmt))
+        return set(_games(self._starts(params), session))
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
-        return _club_games(session, [params["club_id"]])
+        return _games(self._starts(params), session)  # a one-off start there is the clever pick
 
 
 class PlayedForClubInSeason:
     key: ClassVar[str] = "club_in_season"
+    max_back: ClassVar[int] = CLUB_IN_SEASON_SEASONS_BACK
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         club = _random_club(rng, session)
         seasons = list(session.scalars(select(PlayerSeason.season).distinct()))
-        return {"club_id": club.id, "club": club.name, "season": pick_season(rng, seasons)}
+        season = pick_season(rng, seasons, max_back=self.max_back)
+        return {"club_id": club.id, "club": club.name, "season": season}
 
     def prompt(self, params: Params) -> str:
         return f"Name a player who played for the {params['club']} in {params['season']}"
@@ -178,7 +197,10 @@ class ScoredTryForClubInSeason:
     spread_ratio: ClassVar[float] = 3.0
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
-        return PlayedForClubInSeason().sample_params(rng, session)
+        club = _random_club(rng, session)
+        seasons = list(session.scalars(select(PlayerSeason.season).distinct()))
+        season = pick_season(rng, seasons, max_back=TRY_FOR_CLUB_SEASONS_BACK)
+        return {"club_id": club.id, "club": club.name, "season": season}
 
     def prompt(self, params: Params) -> str:
         return f"Name a player who scored a try for the {params['club']} in {params['season']}"
@@ -315,7 +337,8 @@ class TryAgainstClubInSeason:
     spread_ratio: ClassVar[float] = 3.0
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
-        season = pick_season(rng, list(session.scalars(select(Match.season).distinct())))
+        seasons = list(session.scalars(select(Match.season).distinct()))
+        season = pick_season(rng, seasons, max_back=TRY_AGAINST_SEASONS_BACK)
         club = _random_club(rng, session)
         return {"club_id": club.id, "club": club.name, "season": season}
 

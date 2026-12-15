@@ -374,3 +374,8 @@ button.link {
   background: none; border: none; padding: 4px 0; color: var(--blue); font: inherit;
   cursor: pointer; text-decoration: underline;
 }
+
+/* Results extras and the data note: quiet, small. */
+.standing { text-align: center; margin: 2px 0 6px; font-size: 20px; }
+.next-set { text-align: center; font-size: 18px; margin: 10px 0 0; }
+.data-note { font-size: 17px; margin: 14px 0 0; }
