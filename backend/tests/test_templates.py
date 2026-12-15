@@ -78,10 +78,11 @@ def test_answer_games_pairs_career_and_context(session: Session):
         [row("Star", "Storm", 2024, games=25), row("Star", "Eels", 2025, games=3)],
     )
     eels = _club(session, "Eels")
-    career, relevant = answer_games(session, "club_in_season", {"club_id": eels, "season": 2025})
+    answers = answer_games(session, "club_in_season", {"club_id": eels, "season": 2025})
     star = _ids(session)["Star"]
-    assert career == {star: 28 + 100}  # 2024 is this data's first season: veteran bump
-    assert relevant == {star: 3}
+    assert answers.career == {star: 28 + 100}  # 2024 is this data's first season: veteran bump
+    assert answers.relevant == {star: 3}
+    assert answers.fame[star] > 0
 
 
 def test_season_picks_lean_recent():
@@ -109,7 +110,7 @@ def test_rarity_counts_veterans_estimated_games(session: Session):
         ],
     )
     params = {"club_a_id": _club(session, "Eels"), "club_b_id": _club(session, "Storm")}
-    career, _ = answer_games(session, "played_for_both", params)
+    career = answer_games(session, "played_for_both", params).career
     ids = _ids(session)
     assert career == {ids["Veteran"]: 30 + 80, ids["Newcomer"]: 30}
 

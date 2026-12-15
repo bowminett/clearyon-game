@@ -202,10 +202,10 @@ function QuestionTiers({
                 >
                   <span className="chip-name">{a.player.name}</span>
                   <span className="chip-stats">
-                    {a.context_games !== null && `${a.context_games} here · `}
+                    {a.context_games !== null && `${a.context_games} ${question.context_unit} here · `}
                     {a.career_games}
-                    {a.prior_games_estimate > 0 && ` (+~${a.prior_games_estimate} earlier)`} career ·{' '}
-                    {a.score}
+                    {a.prior_games_estimate > 0 && ` (+~${a.prior_games_estimate} earlier)`} career ·
+                    fame {a.fame} · {a.score}
                   </span>
                   <span className="chip-buttons">
                     <button

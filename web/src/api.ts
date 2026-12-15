@@ -92,14 +92,23 @@ export type AdminAnswer = {
   career_games: number
   /** Guessed games before the data starts (players already active in its first season). */
   prior_games_estimate: number
-  /** Games in the question's context (e.g. for that club); null = career decides. */
+  /** Count in the question's context (games for that club, tries...); null = fame decides. */
   context_games: number | null
+  /** How well known: recent games and tries count most, plus position. */
+  fame: number
   score: number
   band: Band
   auto_band: Band
   set_by_hand: boolean
 }
-export type AdminQuestion = { id: number; position: number; prompt: string; answers: AdminAnswer[] }
+export type AdminQuestion = {
+  id: number
+  position: number
+  prompt: string
+  /** What context_games counts: "games", "tries" or "field goals". */
+  context_unit: string
+  answers: AdminAnswer[]
+}
 export type AdminPuzzle = { date: string; questions: AdminQuestion[] }
 
 const adminHeaders = (token: string) => ({ 'X-Admin-Token': token })

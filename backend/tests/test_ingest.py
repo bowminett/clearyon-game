@@ -166,3 +166,20 @@ def test_names_get_plain_apostrophes():
     assert clean_name("Izaac Tu\u2019itupou Thompson") == "Izaac Tu'itupou Thompson"
     assert clean_name("Izaac Tu\ufffditupou Thompson") == "Izaac Tu'itupou Thompson"
     assert clean_name("  Joe   Bloggs ") == "Joe Bloggs"
+
+
+def test_fame_and_household_names(session: Session):
+    from clearyon.pipeline.ingest import recompute_player_totals
+
+    load_rows(
+        session,
+        [
+            row("Current Star", "Storm", 2026, games=25, tries=15, position="Fullback"),
+            row("Old Forward", "Storm", 2016, games=25, position="Prop"),
+            row("Legend", "Storm", 2016, games=5, position="Five-Eighth"),
+        ],
+    )
+    recompute_player_totals(session, household={"Legend"})  # row() uses the name as the id
+    fame = {p.name: p.fame for p in session.scalars(select(Player))}
+    assert fame["Current Star"] > fame["Old Forward"]
+    assert fame["Legend"] == fame["Current Star"]  # as famous as the most famous

@@ -50,6 +50,8 @@ class Player(Base):
     # data can't see. A rough, capped guess at those games, used only for rarity
     # (see pipeline.ingest.estimate_prior_games).
     prior_games_estimate: Mapped[int] = mapped_column(default=0, server_default="0")
+    # How well known they are, for rarity (game.rarity.fame_score). Set at ingest.
+    fame: Mapped[float] = mapped_column(default=0.0, server_default="0")
 
     seasons: Mapped[list["PlayerSeason"]] = relationship(
         back_populates="player", cascade="all, delete-orphan"

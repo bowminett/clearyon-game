@@ -77,11 +77,12 @@ def generate_puzzle(
             continue
         seen.add(fp)
 
-        career, relevant = answer_games(session, key, params)
-        if len(career) < (template.min_answers or min_answers):
+        answers = answer_games(session, key, params)
+        if len(answers.career) < (template.min_answers or min_answers):
             continue
-        # Spread in the games rarity is mostly judged on: the question's context if any.
-        if not has_good_spread(list((relevant or career).values()), template.spread_ratio):
+        # Need a real contrast in what the answers did: in the question's context if any.
+        basis = answers.relevant or answers.career
+        if not has_good_spread(list(basis.values()), template.spread_ratio):
             continue
 
         per_template[key] += 1

@@ -64,7 +64,7 @@ cd web; npm run lint; npm test; npm run build
 - **Tune rarity** → `game/rarity.py` is pure functions; change them test-first.
 - **Rarest-answer tie** → `generate` flags it; choose the match winner with `uv run clearyon set-winner <question id> "<player name>"`. Until you do, tied players get try time and nobody gets match winner.
 - **Player art / pitch look** → sprites are text grids in `web/src/pitch/sprites.ts` (one character per pixel, colours in `PALETTE`); pitch layout and colours in `web/src/pitch/draw.ts`; run speed in `web/src/pitch/motion.ts`; the answer reveal's timing and band ladder in `web/src/pitch/reveal.ts`; sound effects in `web/src/sound.ts`.
-- **Scoring bands** → thresholds and points live in `game/rarity.py` (`TRY_TIME`, `LINE_BREAK`, ...).
+- **Scoring bands** → points live in `game/rarity.py` (`TRY_TIME`, `LINE_BREAK`, ...); how answers are shared between bands by rank and pool size is in `rank_band` and the constants above it.
 - **Review and move tiers by hand** → set `CLEARYON_ADMIN_TOKEN` in `.env`, restart the API, open http://localhost:5173/#admin. Pick a date, check each question's answers sorted into tiers, and use ▲ ▼ to move a player (↺ hands them back to the algorithm). Moves are per question, stored in `tier_overrides`, and only affect guesses made afterwards.
 - **Questions per day** → `questions_per_puzzle` in `config.py` (6: a six-tackle set).
 

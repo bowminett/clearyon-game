@@ -8,6 +8,7 @@ match data loaded), and the generator moves on to other templates.
 """
 
 import random
+from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol
 
 from sqlalchemy import Select, and_, distinct, func, or_, select
@@ -44,15 +45,18 @@ class QuestionTemplate(Protocol):
     # How much more the busiest answer must have played than the quietest (see
     # generator.has_good_spread). "100+ games" questions start high, so they need less.
     spread_ratio: ClassVar[float]
+    # What `relevant_games` counts: "games" for most questions, "tries" for try questions.
+    context_unit: ClassVar[str]
 
     def sample_params(self, rng: random.Random, session: Session) -> Params: ...
     def prompt(self, params: Params) -> str: ...
     def valid_player_ids(self, session: Session, params: Params) -> set[int]: ...
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
-        """Games each player played in the question's context (e.g. for that club).
+        """What each player did in the question's context: games for that club, or tries
+        for a try question (see `context_unit`).
 
-        Feeds rarity: few games in context = a cleverer answer. None = no useful
+        Feeds rarity: a small count in context = a cleverer answer. None = no useful
         context (every answer played the same one game), so career games decide.
         """
         ...
@@ -62,9 +66,13 @@ def _games(stmt: Select[int, int], session: Session) -> dict[int, int]:
     return {pid: games for pid, games in session.execute(stmt)}
 
 
-def _club_games(session: Session, club_ids: list[int], season: int | None = None) -> dict[int, int]:
+def _club_games(
+    session: Session, club_ids: list[int], season: int | None = None, *, tries: bool = False
+) -> dict[int, int]:
+    """Games (or with tries=True, tries) per player for these clubs, optionally one season."""
+    column = PlayerSeason.tries if tries else PlayerSeason.games
     stmt = (
-        select(PlayerSeason.player_id, func.sum(PlayerSeason.games))
+        select(PlayerSeason.player_id, func.sum(column))
         .where(PlayerSeason.club_id.in_(club_ids))
         .group_by(PlayerSeason.player_id)
     )
@@ -101,6 +109,7 @@ class PlayedForBoth:
     key: ClassVar[str] = "played_for_both"
     min_answers: ClassVar[int | None] = 3  # club switchers are scarce, so allow smaller answer sets
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         a = _random_club(rng, session)
@@ -132,6 +141,7 @@ class PositionAtClub:
     key: ClassVar[str] = "position_at_club"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         club = _random_club(rng, session)
@@ -143,10 +153,7 @@ class PositionAtClub:
         return {"club_id": club.id, "club": club.name, "position": _choice(rng, positions)}
 
     def prompt(self, params: Params) -> str:
-        return (
-            f"Name a player who started a game at {params['position']} for the {params['club']} "
-            "(starting jersey only: off the bench or moving mid-game doesn't count)"
-        )
+        return f"Name a player who started at {params['position']} for the {params['club']}"
 
     def _starts(self, params: Params) -> Select[int, int]:
         return (
@@ -168,6 +175,7 @@ class PlayedForClubInSeason:
     max_back: ClassVar[int] = CLUB_IN_SEASON_SEASONS_BACK
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         club = _random_club(rng, session)
@@ -195,6 +203,7 @@ class ScoredTryForClubInSeason:
     key: ClassVar[str] = "try_for_club_in_season"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "tries"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         club = _random_club(rng, session)
@@ -216,7 +225,7 @@ class ScoredTryForClubInSeason:
         return set(session.scalars(stmt))
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
-        return _club_games(session, [params["club_id"]], params["season"])
+        return _club_games(session, [params["club_id"]], params["season"], tries=True)
 
 
 def _choice[T](rng: random.Random, options: list[T]) -> T:
@@ -236,6 +245,7 @@ class PlayedInGrandFinal:
     key: ClassVar[str] = "grand_final_in_season"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         seasons = list(session.scalars(select(Match.season).where(Match.stage == GRAND_FINAL)))
@@ -260,6 +270,7 @@ class PremiershipWithClub:
     key: ClassVar[str] = "premiership_with_club"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         winners = sorted(
@@ -295,6 +306,7 @@ class FinalsTryForClub:
     key: ClassVar[str] = "finals_try_for_club"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "tries"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         clubs = sorted(
@@ -323,18 +335,19 @@ class FinalsTryForClub:
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
         stmt = (
-            select(Appearance.player_id, func.count())
+            select(Appearance.player_id, func.sum(Appearance.tries))
             .join(Match)
             .where(Match.stage != REGULAR, Appearance.club_id == params["club_id"])
             .group_by(Appearance.player_id)
         )
-        return _games(stmt, session)  # finals games for the club
+        return _games(stmt, session)  # finals tries for the club
 
 
 class TryAgainstClubInSeason:
     key: ClassVar[str] = "try_against_club_in_season"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "tries"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         seasons = list(session.scalars(select(Match.season).distinct()))
@@ -357,7 +370,16 @@ class TryAgainstClubInSeason:
         return set(session.scalars(stmt))
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
-        return None  # a try or two each: career games tell answers apart better
+        club_id = params["club_id"]
+        stmt = (
+            select(Appearance.player_id, func.sum(Appearance.tries))
+            .join(Match)
+            .where(Match.season == params["season"])
+            .where(or_(Match.home_club_id == club_id, Match.away_club_id == club_id))
+            .where(Appearance.club_id != club_id)
+            .group_by(Appearance.player_id)
+        )
+        return _games(stmt, session)  # tries against them that season
 
 
 # --- Counting questions ("N or more ...") -------------------------------------------
@@ -375,6 +397,7 @@ class TriesInASeason:
     key: ClassVar[str] = "tries_in_a_season"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
     THRESHOLDS: ClassVar[list[int]] = [12, 15, 18, 20]
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
@@ -399,6 +422,7 @@ class TriesForClub:
     key: ClassVar[str] = "tries_for_club"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 1.5
+    context_unit: ClassVar[str] = "tries"
     THRESHOLDS: ClassVar[list[int]] = [25, 30, 40, 50]
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
@@ -426,13 +450,14 @@ class TriesForClub:
         return set(session.scalars(stmt))
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
-        return _club_games(session, [params["club_id"]])  # got there in fewer games = rarer
+        return _club_games(session, [params["club_id"]], tries=True)  # fewer tries = rarer
 
 
 class GamesForClub:
     key: ClassVar[str] = "games_for_club"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 1.5
+    context_unit: ClassVar[str] = "games"
     THRESHOLDS: ClassVar[list[int]] = [100, 125, 150]
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
@@ -465,6 +490,7 @@ class ClubCount:
     key: ClassVar[str] = "club_count"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
     THRESHOLDS: ClassVar[list[int]] = [4, 5]
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
@@ -492,6 +518,7 @@ class OneClubPlayer:
     key: ClassVar[str] = "one_club_player"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 1.5
+    context_unit: ClassVar[str] = "games"
     MIN_GAMES: ClassVar[int] = 100
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
@@ -525,6 +552,7 @@ class LostGrandFinal:
     key: ClassVar[str] = "lost_grand_final"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         losers = sorted(
@@ -563,6 +591,7 @@ class GrandFinalTry:
     key: ClassVar[str] = "grand_final_try"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
     RESULTS: ClassVar[list[str]] = ["any", "won", "lost"]
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
@@ -595,6 +624,7 @@ class HatTrickForClub:
     key: ClassVar[str] = "hat_trick_for_club"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "tries"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         clubs = sorted(
@@ -613,13 +643,14 @@ class HatTrickForClub:
         return set(session.scalars(stmt))
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
-        return _club_games(session, [params["club_id"]])
+        return _club_games(session, [params["club_id"]], tries=True)  # fewer tries = rarer
 
 
 class PlayedAlongside:
     key: ClassVar[str] = "played_alongside"
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
     # Who to ask about: long careers, so most players have heard of them.
     MIN_STAR_GAMES: ClassVar[int] = 150
 
@@ -660,6 +691,7 @@ class FieldGoalForClub:
     key: ClassVar[str] = "field_goal_for_club"
     min_answers: ClassVar[int | None] = 4  # field goals are rare: smaller answer sets are fine
     spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "field goals"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         clubs = sorted(
@@ -678,7 +710,12 @@ class FieldGoalForClub:
         return set(session.scalars(stmt))
 
     def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
-        return _club_games(session, [params["club_id"]])
+        stmt = (
+            select(Appearance.player_id, func.sum(Appearance.field_goals))
+            .where(Appearance.club_id == params["club_id"])
+            .group_by(Appearance.player_id)
+        )
+        return _games(stmt, session)  # field goals for the club
 
 
 TEMPLATES: dict[str, QuestionTemplate] = {
@@ -706,22 +743,26 @@ TEMPLATES: dict[str, QuestionTemplate] = {
 }
 
 
-def answer_games(
-    session: Session, template_key: str, params: Params
-) -> tuple[dict[int, int], dict[int, int] | None]:
-    """Every valid answer's (career games, games in the question's context or None).
+@dataclass(frozen=True)
+class Answers:
+    """Every valid answer to one question, with what rarity needs to know about them."""
 
-    Career games include `Player.prior_games_estimate` for veterans of the first season.
-    """
+    career: dict[int, int]  # games, incl. veterans' estimated games before the data
+    relevant: dict[int, int] | None  # count in the question's context (see context_unit)
+    fame: dict[int, float]  # Player.fame
+
+
+def answer_games(session: Session, template_key: str, params: Params) -> Answers:
     template = TEMPLATES[template_key]
     valid = template.valid_player_ids(session, params)
     rows = session.execute(
-        select(Player.id, Player.career_games + Player.prior_games_estimate).where(
+        select(Player.id, Player.career_games + Player.prior_games_estimate, Player.fame).where(
             Player.id.in_(valid)
         )
-    )
-    career = {pid: games for pid, games in rows}  # including veterans' estimated earlier games
+    ).all()
+    career = {pid: games for pid, games, _ in rows}
+    fame = {pid: f for pid, _, f in rows}
     relevant = template.relevant_games(session, params)
     if relevant is not None:
         relevant = {pid: relevant.get(pid, 0) for pid in career}
-    return career, relevant
+    return Answers(career, relevant, fame)

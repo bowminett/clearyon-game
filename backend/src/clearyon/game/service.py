@@ -18,7 +18,7 @@ from clearyon.game.rarity import (
     TIME_UP,
     Band,
     award,
-    blended_scores,
+    obscurity_scores,
     rarest_players,
 )
 from clearyon.game.templates import answer_games
@@ -63,7 +63,8 @@ class Tiers:
     """One question's valid answers: the algorithm's view plus your hand-made calls."""
 
     career: dict[int, int]
-    relevant: dict[int, int] | None  # games in the question's context, if it has one
+    relevant: dict[int, int] | None  # count in the question's context, if it has one
+    fame: dict[int, float]
     scores: dict[int, float]  # obscurity 0-100, higher = rarer
     chosen: int | None  # hand-picked match winner
     overrides: dict[int, Band]  # hand-picked bands
@@ -80,7 +81,8 @@ class Tiers:
 
 
 def question_tiers(session: Session, question: PuzzleQuestion) -> Tiers:
-    career, relevant = answer_games(session, question.template_key, question.params)
+    answers = answer_games(session, question.template_key, question.params)
+    career, relevant = answers.career, answers.relevant
     rows = session.execute(
         select(TierOverride.player_id, TierOverride.band).where(
             TierOverride.question_id == question.id
@@ -89,7 +91,8 @@ def question_tiers(session: Session, question: PuzzleQuestion) -> Tiers:
     return Tiers(
         career=career,
         relevant=relevant,
-        scores=blended_scores(relevant, career),
+        fame=answers.fame,
+        scores=obscurity_scores(relevant, answers.fame),
         chosen=question.match_winner_player_id,
         overrides={pid: BANDS[band] for pid, band in rows if pid in career},
     )
