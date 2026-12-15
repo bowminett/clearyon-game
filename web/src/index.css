@@ -329,3 +329,53 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Tier review (#admin). Wider than the game: several tiers of names to scan. */
+main.admin { max-width: 1100px; }
+.admin h1 { font-family: var(--pixel); font-size: 18px; color: var(--orange); }
+.admin form.screen { display: grid; gap: 10px; max-width: 420px; }
+.admin input {
+  font: inherit; padding: 6px 8px; background: var(--ink); color: var(--text);
+  border: 3px solid var(--grey);
+}
+.admin-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.admin-bar h1 { margin: 0 auto 0 0; }
+.admin-date { display: flex; gap: 6px; align-items: center; }
+.admin-date button { padding: 6px 10px; }
+.admin-find { width: 220px; }
+.admin-day { font-family: var(--pixel); font-size: 14px; }
+.admin-question h3 { font-family: var(--pixel); font-size: 12px; line-height: 1.6; margin: 0 0 4px; }
+.admin-question > p { margin: 0 0 10px; }
+.admin-tier {
+  --t: var(--grey);
+  border-left: 6px solid var(--t); padding: 6px 0 6px 10px; margin-bottom: 8px;
+}
+.t-match_winner { --t: var(--yellow); }
+.t-try_time { --t: var(--blue); }
+.t-line_break { --t: var(--green); }
+.t-tackle_break { --t: #e8d14a; }
+.t-hit_up { --t: var(--orange); }
+.admin-tier-label { font-family: var(--pixel); font-size: 10px; color: var(--t); margin-bottom: 6px; }
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 8px;
+  background: var(--panel); border: 2px solid var(--navy); font-size: 19px;
+}
+.chip.by-hand { border: 2px dashed var(--t); }
+.chip.found { background: var(--navy); outline: 3px solid var(--yellow); }
+.chip-stats { color: var(--muted); font-size: 16px; }
+.chip-buttons { display: flex; gap: 2px; }
+.chip-buttons button {
+  font: inherit; font-size: 14px; line-height: 1; padding: 3px 5px; cursor: pointer;
+  background: var(--ink); color: var(--text); border: 1px solid var(--grey);
+}
+.chip-buttons button:hover:not(:disabled) { border-color: var(--yellow); }
+button.link {
+  background: none; border: none; padding: 4px 0; color: var(--blue); font: inherit;
+  cursor: pointer; text-decoration: underline;
+}
+
+/* Results extras and the data note: quiet, small. */
+.standing { text-align: center; margin: 2px 0 6px; font-size: 20px; }
+.next-set { text-align: center; font-size: 18px; margin: 10px 0 0; }
+.data-note { font-size: 17px; margin: 14px 0 0; }

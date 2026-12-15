@@ -2,9 +2,9 @@
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, time, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from clearyon.config import get_settings
@@ -13,18 +13,34 @@ from clearyon.game.names import NameMatch
 from clearyon.game.rarity import (
     BANDS,
     INVALID,
+    MATCH_WINNER,
+    SCORING_BANDS,
     TIME_UP,
     Band,
     award,
+    blended_scores,
     rarest_players,
-    static_scores,
 )
-from clearyon.game.templates import TEMPLATES
-from clearyon.models import DailyPuzzle, Guess, Player, PlayerAlias, PuzzleQuestion
+from clearyon.game.templates import answer_games
+from clearyon.models import (
+    DailyPuzzle,
+    Guess,
+    Player,
+    PlayerAlias,
+    PuzzleQuestion,
+    TierOverride,
+)
 
 
 def today() -> date:
     return datetime.now(get_settings().tz).date()
+
+
+def next_puzzle_at(now: datetime | None = None) -> datetime:
+    """When the next set goes live: the coming midnight in the game's timezone (AEDT)."""
+    tz = get_settings().tz
+    local = (now or datetime.now(tz)).astimezone(tz)
+    return datetime.combine(local.date() + timedelta(days=1), time(), tzinfo=tz)
 
 
 def get_puzzle(session: Session, puzzle_date: date) -> DailyPuzzle | None:
@@ -42,11 +58,46 @@ def match_name(session: Session, typed: str) -> NameMatch:
     return names.match_name(typed, players)
 
 
-def answer_games(session: Session, question: PuzzleQuestion) -> dict[int, int]:
-    """Every valid answer for a question, mapped to that player's career games."""
-    valid = TEMPLATES[question.template_key].valid_player_ids(session, question.params)
-    rows = session.execute(select(Player.id, Player.career_games).where(Player.id.in_(valid)))
-    return {pid: games for pid, games in rows}
+@dataclass(frozen=True)
+class Tiers:
+    """One question's valid answers: the algorithm's view plus your hand-made calls."""
+
+    career: dict[int, int]
+    relevant: dict[int, int] | None  # games in the question's context, if it has one
+    scores: dict[int, float]  # obscurity 0-100, higher = rarer
+    chosen: int | None  # hand-picked match winner
+    overrides: dict[int, Band]  # hand-picked bands
+
+    def band(self, player_id: int) -> Band:
+        return award(player_id, self.scores, self.chosen, self.overrides)
+
+    def auto_band(self, player_id: int) -> Band:
+        """What the algorithm alone would give."""
+        return award(player_id, self.scores)
+
+    def is_set_by_hand(self, player_id: int) -> bool:
+        return player_id in self.overrides or player_id == self.chosen
+
+
+def question_tiers(session: Session, question: PuzzleQuestion) -> Tiers:
+    career, relevant = answer_games(session, question.template_key, question.params)
+    rows = session.execute(
+        select(TierOverride.player_id, TierOverride.band).where(
+            TierOverride.question_id == question.id
+        )
+    )
+    return Tiers(
+        career=career,
+        relevant=relevant,
+        scores=blended_scores(relevant, career),
+        chosen=question.match_winner_player_id,
+        overrides={pid: BANDS[band] for pid, band in rows if pid in career},
+    )
+
+
+def answer_scores(session: Session, question: PuzzleQuestion) -> dict[int, float]:
+    """Every valid answer for a question, mapped to its obscurity (0-100, higher = rarer)."""
+    return question_tiers(session, question).scores
 
 
 # --- Guessing ---------------------------------------------------------------------------
@@ -79,13 +130,13 @@ class InvalidAnswerError(Exception):
 
 def score_guess(session: Session, question: PuzzleQuestion, player: Player | None) -> GuessResult:
     """Validate a guess and score it. Pure read: nothing is saved."""
-    games = answer_games(session, question)
+    tiers = question_tiers(session, question)
+    scores = tiers.scores
     if player is None:
-        return GuessResult(False, 0, TIME_UP, None, len(games))
-    if player.id not in games:
-        return GuessResult(False, 0, INVALID, player, len(games))
-    band = award(player.id, games, question.match_winner_player_id)
-    return GuessResult(True, static_scores(games)[player.id], band, player, len(games))
+        return GuessResult(False, 0, TIME_UP, None, len(scores))
+    if player.id not in scores:
+        return GuessResult(False, 0, INVALID, player, len(scores))
+    return GuessResult(True, round(scores[player.id]), tiers.band(player.id), player, len(scores))
 
 
 def best_guess(session: Session, question: PuzzleQuestion, candidates: list[Player]) -> GuessResult:
@@ -132,7 +183,7 @@ def submit_guess(
     return result
 
 
-# --- Review (after all five are answered) -----------------------------------------------
+# --- Review (after every question is answered) -----------------------------------------------
 
 
 class NotFinishedError(Exception):
@@ -165,10 +216,32 @@ def review(session: Session, puzzle: DailyPuzzle, session_id: str) -> list[Quest
     return [_review_question(session, q, guesses[q.id]) for q in puzzle.questions]
 
 
+@dataclass(frozen=True)
+class Standing:
+    players: int  # everyone who finished this set, you included
+    beat_percent: int | None  # share of the others you scored more than; None = only you
+
+
+def standing(session: Session, puzzle: DailyPuzzle, session_id: str) -> Standing:
+    """How your total compares with everyone else who finished the same set."""
+    ids = [q.id for q in puzzle.questions]
+    rows = session.execute(
+        select(Guess.session_id, func.sum(Guess.points), func.count())
+        .where(Guess.question_id.in_(ids))
+        .group_by(Guess.session_id)
+    )
+    totals = {sid: total for sid, total, answered in rows if answered == len(ids)}
+    mine = totals.pop(session_id, None)
+    if mine is None or not totals:
+        return Standing(players=len(totals) + (mine is not None), beat_percent=None)
+    beaten = sum(total < mine for total in totals.values())
+    return Standing(players=len(totals) + 1, beat_percent=round(100 * beaten / len(totals)))
+
+
 def _review_question(session: Session, question: PuzzleQuestion, guess: Guess) -> QuestionReview:
-    games = answer_games(session, question)
-    chosen = question.match_winner_player_id
-    best = sorted(games, key=lambda pid: (award(pid, games, chosen).points * -1, games[pid]))[:3]
+    tiers = question_tiers(session, question)
+    scores = tiers.scores
+    best = sorted(scores, key=lambda pid: (-tiers.band(pid).points, -scores[pid]))[:3]
 
     picks = Counter(
         session.scalars(
@@ -182,8 +255,8 @@ def _review_question(session: Session, question: PuzzleQuestion, guess: Guess) -
         question=question,
         your_answer=session.get(Player, guess.player_id) if guess.player_id else None,
         band=BANDS[guess.band],
-        valid_answer_count=len(games),
-        rarest=[(_player(session, pid), award(pid, games, chosen)) for pid in best],
+        valid_answer_count=len(scores),
+        rarest=[(_player(session, pid), tiers.band(pid)) for pid in best],
         most_picked=[(_player(session, pid), round(100 * n / total)) for pid, n in top_picks],
     )
 
@@ -201,14 +274,44 @@ def rarest_tie(session: Session, question: PuzzleQuestion) -> list[Player]:
     """Players tied for rarest when nobody has been chosen yet; empty if no decision needed."""
     if question.match_winner_player_id is not None:
         return []
-    tied = rarest_players(answer_games(session, question))
+    tiers = question_tiers(session, question)
+    tied = rarest_players({p: s for p, s in tiers.scores.items() if p not in tiers.overrides})
     if len(tied) < 2:
         return []
     return sorted((_player(session, pid) for pid in tied), key=lambda p: p.name)
 
 
 def set_match_winner(session: Session, question: PuzzleQuestion, player: Player) -> None:
-    if player.id not in answer_games(session, question):
+    if player.id not in answer_scores(session, question):
         raise ValueError(f"{player.name} isn't a valid answer to: {question.prompt}")
     question.match_winner_player_id = player.id
+    session.commit()
+
+
+SETTABLE_BANDS = {b.key: b for b in (MATCH_WINNER, *SCORING_BANDS)}
+
+
+def set_tier(
+    session: Session, question: PuzzleQuestion, player_id: int, band_key: str | None
+) -> None:
+    """Put one answer in a band by hand. band_key None = back to the algorithm's call.
+
+    Only changes scoring for guesses made from now on; recorded guesses keep their band.
+    """
+    if player_id not in answer_scores(session, question):
+        raise ValueError("Not a valid answer to this question")
+    if band_key is not None and band_key not in SETTABLE_BANDS:
+        raise ValueError(f"Unknown band: {band_key}")
+    session.execute(
+        delete(TierOverride).where(
+            TierOverride.question_id == question.id, TierOverride.player_id == player_id
+        )
+    )
+    if band_key == MATCH_WINNER.key:
+        question.match_winner_player_id = player_id  # replaces any previous winner
+    else:
+        if question.match_winner_player_id == player_id:
+            question.match_winner_player_id = None
+        if band_key is not None:
+            session.add(TierOverride(question_id=question.id, player_id=player_id, band=band_key))
     session.commit()

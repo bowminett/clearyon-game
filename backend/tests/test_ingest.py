@@ -5,7 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from clearyon.models import Appearance, Club, Match, Player, PlayerSeason
-from clearyon.pipeline.ingest import ingest, latest_seasons, load_rows
+from clearyon.pipeline.ingest import ingest, latest_seasons, load_rows, read_merges
 from tests.conftest import row
 
 
@@ -50,10 +50,12 @@ def _raw_db(tmp_path: Path) -> Path:
         conn.execute(
             'CREATE TABLE player_stats ("Year" INT, "Round" INT, "Stage" TEXT, "Team" TEXT, '
             '"Player" TEXT, "Player ID" INT, "Match ID" INT, "Position" TEXT, '
-            '"Mins Played" REAL, "Tries" INT)'
+            '"Mins Played" REAL, "Tries" INT, '
+            '"1 Point Field Goals" INT DEFAULT 0, "2 Point Field Goals" INT DEFAULT 0)'
         )
         conn.executemany(
-            "INSERT INTO player_stats VALUES (?,?,?,?,?,?,?,?,?,?)",
+            'INSERT INTO player_stats (Year, Round, Stage, Team, Player, "Player ID", '
+            '"Match ID", Position, "Mins Played", Tries) VALUES (?,?,?,?,?,?,?,?,?,?)',
             [
                 (2025, 1, "regular", "Storm", "Jo Bloggs", 7, 101, "Centre", 80, 1),
                 (2025, 2, "regular", "Storm", "Joe Bloggs", 7, 102, "Centre", 80, 0),  # respelt
@@ -105,3 +107,62 @@ def test_season_window_keeps_most_recent_years():
     kept = latest_seasons(rows, window=10)
     assert {r.season for r in kept} == set(range(2017, 2027))
     assert latest_seasons(rows, window=None) == rows
+
+
+def test_merged_ids_load_as_one_player(session: Session, tmp_path: Path):
+    """Pretend nrl.com also listed Jo Bloggs (id 7) as id 70 in the same match."""
+    raw = _raw_db(tmp_path)
+    with sqlite3.connect(raw) as conn:
+        conn.execute(
+            "INSERT INTO player_stats VALUES "
+            "(2025, 1, 'regular', 'Storm', 'Jo Bloggs', 70, 101, 'Centre', 80, 2, 1, 0)"
+        )
+    ingest(session, raw, merges={"70": "7"})
+    assert session.scalars(select(Player).where(Player.external_id == "70")).first() is None
+    p = session.scalars(select(Player).where(Player.external_id == "7")).one()
+    assert p.career_games == 3
+    # One appearance in match 101, with both rows' tries.
+    mine = [a for a in session.scalars(select(Appearance)) if a.player_id == p.id]
+    assert [(a.match.external_id, a.tries) for a in mine] == [("101", 3)]
+
+
+def test_merges_file_parses():
+    merges = read_merges()
+    assert merges["100007912"] == "503511"  # Ben Nakubuwai
+    assert not set(merges) & set(merges.values())  # never merge onto an id that is merged away
+
+
+def test_field_goals_are_loaded(session: Session, tmp_path: Path):
+    raw = _raw_db(tmp_path)
+    with sqlite3.connect(raw) as conn:
+        conn.execute(
+            'UPDATE player_stats SET "1 Point Field Goals" = 1, "2 Point Field Goals" = 1 '
+            "WHERE Player = 'Al Other'"
+        )
+    ingest(session, raw)
+    goals = {a.player.name: a.field_goals for a in session.scalars(select(Appearance))}
+    assert goals == {"Joe Bloggs": 0, "Al Other": 2}
+
+
+def test_first_season_veterans_get_estimated_earlier_games(session: Session):
+    load_rows(
+        session,
+        [
+            row("Star", "Storm", 2010, games=25),
+            row("Star", "Storm", 2011, games=20),
+            row("Fringe", "Eels", 2010, games=3),
+            row("Rookie", "Eels", 2011, games=25),
+        ],
+    )
+    estimates = {p.name: p.prior_games_estimate for p in session.scalars(select(Player))}
+    assert estimates == {"Star": 100, "Fringe": 12, "Rookie": 0}  # 4 per game, capped at 100
+    star = session.scalars(select(Player).where(Player.name == "Star")).one()
+    assert star.career_games == 45  # the real count is untouched
+
+
+def test_names_get_plain_apostrophes():
+    from clearyon.pipeline.ingest import clean_name
+
+    assert clean_name("Izaac Tu\u2019itupou Thompson") == "Izaac Tu'itupou Thompson"
+    assert clean_name("Izaac Tu\ufffditupou Thompson") == "Izaac Tu'itupou Thompson"
+    assert clean_name("  Joe   Bloggs ") == "Joe Bloggs"

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, type Puzzle, type Review } from '../api'
+import { formatCountdown, useCountdown } from '../countdown'
 import { bandEmoji, buildShareText } from '../share'
 import type { Results } from '../storage'
 
@@ -28,6 +29,13 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
       <p className="total">
         <strong>{review.total_points}m</strong>
       </p>
+      {review.beat_percent !== null && (
+        <p className="standing">
+          Better than {review.beat_percent}% of {(review.players - 1).toLocaleString()} other{' '}
+          {review.players === 2 ? 'player' : 'players'}
+        </p>
+      )}
+      <NextSet at={review.next_puzzle_at} />
       <button type="button" className="primary" onClick={share}>
         {copied ? 'Copied!' : 'Share result'}
       </button>
@@ -68,5 +76,14 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
         </article>
       ))}
     </section>
+  )
+}
+
+function NextSet({ at }: { at: string }) {
+  const left = useCountdown(at)
+  return (
+    <p className="next-set muted">
+      {left > 0 ? `Next set in ${formatCountdown(left)}` : 'A new set is ready: refresh to play'}
+    </p>
   )
 }

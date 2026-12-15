@@ -12,8 +12,8 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from clearyon.game.templates import TEMPLATES, NoQuestionError, Params
-from clearyon.models import DailyPuzzle, Player, PuzzleQuestion
+from clearyon.game.templates import TEMPLATES, NoQuestionError, Params, answer_games
+from clearyon.models import DailyPuzzle, PuzzleQuestion
 
 MAX_PER_TEMPLATE = 2
 RECENT_DAYS = 60
@@ -37,16 +37,16 @@ def _recent_fingerprints(session: Session, puzzle_date: date) -> set[str]:
     return {_fingerprint(q.template_key, q.params) for q in session.scalars(stmt)}
 
 
-def has_good_spread(career_games: list[int]) -> bool:
+def has_good_spread(games: list[int], ratio: float = 3.0) -> bool:
     """Reject questions where every answer is equally (un)known: nothing to be clever about."""
-    return len(set(career_games)) >= 3 and max(career_games) >= 3 * min(career_games)
+    return len(set(games)) >= 3 and max(games) >= ratio * max(1, min(games))
 
 
 def generate_puzzle(
     session: Session,
     puzzle_date: date,
     *,
-    n_questions: int = 5,
+    n_questions: int = 6,
     min_answers: int = 6,
     max_attempts: int = 500,
 ) -> DailyPuzzle:
@@ -77,11 +77,11 @@ def generate_puzzle(
             continue
         seen.add(fp)
 
-        valid = template.valid_player_ids(session, params)
-        if len(valid) < (template.min_answers or min_answers):
+        career, relevant = answer_games(session, key, params)
+        if len(career) < (template.min_answers or min_answers):
             continue
-        games = list(session.scalars(select(Player.career_games).where(Player.id.in_(valid))))
-        if not has_good_spread(games):
+        # Spread in the games rarity is mostly judged on: the question's context if any.
+        if not has_good_spread(list((relevant or career).values()), template.spread_ratio):
             continue
 
         per_template[key] += 1

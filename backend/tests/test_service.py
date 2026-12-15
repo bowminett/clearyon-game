@@ -70,3 +70,16 @@ def test_same_name_scores_the_namesake_who_fits(session: Session, tied_question:
     result = service.best_guess(session, tied_question, namesakes)
     assert result.correct
     assert result.player is not None and result.player.external_id == "katoa-storm"
+
+
+def test_next_puzzle_is_the_coming_sydney_midnight():
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
+
+    from clearyon.game.service import next_puzzle_at
+
+    sydney = ZoneInfo("Australia/Sydney")
+    # 11pm UTC on 14 Dec is 10am on 15 Dec in Sydney (AEDT, UTC+11).
+    at = next_puzzle_at(datetime(2026, 12, 14, 23, 0, tzinfo=ZoneInfo("UTC")))
+    assert at == datetime(2026, 12, 16, 0, 0, tzinfo=sydney)
+    assert at.utcoffset() == timedelta(hours=11)

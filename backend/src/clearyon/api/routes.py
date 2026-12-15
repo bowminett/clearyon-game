@@ -78,10 +78,14 @@ def puzzle_review(
         reviews = service.review(session, puzzle, session_id)
     except service.NotFinishedError:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Finish the puzzle first") from None
+    rank = service.standing(session, puzzle, session_id)
     return ReviewOut(
         date=puzzle.puzzle_date,
         total_points=sum(r.band.points for r in reviews),
         max_points=MATCH_WINNER.points * len(reviews),
+        players=rank.players,
+        beat_percent=rank.beat_percent,
+        next_puzzle_at=service.next_puzzle_at(),
         questions=[
             ReviewQuestionOut(
                 id=r.question.id,

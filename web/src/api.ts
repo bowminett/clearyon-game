@@ -44,6 +44,12 @@ export type Review = {
   date: string
   total_points: number
   max_points: number
+  /** Everyone who finished this set, you included. */
+  players: number
+  /** % of the other players you scored more than; null = nobody else yet. */
+  beat_percent: number | null
+  /** ISO time the next set goes live (midnight, Sydney time). */
+  next_puzzle_at: string
   questions: ReviewQuestion[]
 }
 
@@ -77,4 +83,35 @@ export const api = {
     }),
   review: (date: string, sessionId: string) =>
     request<Review>(`/puzzles/${date}/review?session_id=${encodeURIComponent(sessionId)}`),
+}
+
+// --- Admin: tier review (#admin). These responses DO include the answers. -----------
+
+export type AdminAnswer = {
+  player: Player
+  career_games: number
+  /** Guessed games before the data starts (players already active in its first season). */
+  prior_games_estimate: number
+  /** Games in the question's context (e.g. for that club); null = career decides. */
+  context_games: number | null
+  score: number
+  band: Band
+  auto_band: Band
+  set_by_hand: boolean
+}
+export type AdminQuestion = { id: number; position: number; prompt: string; answers: AdminAnswer[] }
+export type AdminPuzzle = { date: string; questions: AdminQuestion[] }
+
+const adminHeaders = (token: string) => ({ 'X-Admin-Token': token })
+
+export const adminApi = {
+  puzzle: (date: string, token: string) =>
+    request<AdminPuzzle>(`/admin/puzzles/${date}`, { headers: adminHeaders(token) }),
+  /** band null = back to the algorithm's call. */
+  setTier: (questionId: number, playerId: number, band: BandKey | null, token: string) =>
+    request<AdminQuestion>(`/admin/questions/${questionId}/tiers`, {
+      method: 'POST',
+      headers: adminHeaders(token),
+      body: JSON.stringify({ player_id: playerId, band }),
+    }),
 }
