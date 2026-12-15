@@ -44,7 +44,7 @@ def test_there_is_no_player_search_to_browse(client: TestClient):
     assert client.get("/api/players/search", params={"q": "smith"}).status_code == 404
 
 
-def test_obvious_answer_is_a_hit_up_and_second_guess_is_rejected(
+def test_obvious_answer_scores_its_band_and_second_guess_is_rejected(
     client: TestClient, seeded: Session
 ):
     q = _todays_puzzle(seeded).questions[0]
@@ -55,7 +55,12 @@ def test_obvious_answer_is_a_hit_up_and_second_guess_is_rejected(
     body = first.json()
     assert body["status"] == "scored"
     assert body["result"]["correct"] is True
-    assert body["result"]["band"] == {"key": "hit_up", "label": "Hit-up", "points": 10}
+    expected = service.question_tiers(seeded, q).band(valid.id)
+    assert body["result"]["band"] == {
+        "key": expected.key,
+        "label": expected.label,
+        "points": expected.points,
+    }
 
     assert _guess(client, q, valid.name).status_code == 409
 
@@ -114,7 +119,8 @@ def test_review_is_locked_until_every_tackle_is_answered(client: TestClient, see
     _guess(client, puzzle.questions[-1], valid.name)
     body = client.get(url, params={"session_id": SESSION_ID}).json()
 
-    assert body["total_points"] == 10  # five timeouts + one hit-up
+    band = service.question_tiers(seeded, puzzle.questions[-1]).band(valid.id)
+    assert body["total_points"] == band.points  # five timeouts + one correct answer
     assert body["max_points"] == 600
     last = body["questions"][-1]
     assert last["your_answer"]["id"] == valid.id

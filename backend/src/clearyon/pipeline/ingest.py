@@ -19,6 +19,7 @@ from pathlib import Path
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from clearyon.game.rarity import fame_score
 from clearyon.models import Appearance, Club, Match, Player, PlayerAlias, PlayerSeason
 
 # nrl.com's numeric ids, as text ("Player ID" can come back as REAL from pandas).
@@ -75,6 +76,9 @@ GROUP BY match_external_id, player_external_id, Team
 
 # nrl.com sometimes gives one player two ids. Each line maps the extra id to the kept one.
 PLAYER_MERGES_CSV = Path(__file__).with_name("player_merges.csv")
+
+# Hand-picked household names: always as famous as the most famous player in the data.
+HOUSEHOLD_NAMES_CSV = Path(__file__).with_name("household_names.csv")
 
 # Veterans: someone already playing in the first scraped season gets PRIOR_GAMES_PER_GAME
 # estimated earlier games per game that season, capped. A full-time first-grader then
@@ -318,8 +322,15 @@ def estimate_prior_games(games_in_first_season: int) -> int:
     return min(PRIOR_GAMES_CAP, PRIOR_GAMES_PER_GAME * games_in_first_season)
 
 
-def recompute_player_totals(session: Session) -> None:
+def read_household_names(path: Path = HOUSEHOLD_NAMES_CSV) -> set[str]:
+    with path.open(newline="", encoding="utf-8") as f:
+        return {r["player_id"] for r in csv.DictReader(f)}
+
+
+def recompute_player_totals(session: Session, household: set[str] | None = None) -> None:
+    household = read_household_names() if household is None else household
     first_season = session.scalar(select(func.min(PlayerSeason.season)))
+    latest_season = session.scalar(select(func.max(PlayerSeason.season)))
     for player in session.scalars(select(Player)):
         seasons = player.seasons
         if not seasons:
@@ -337,6 +348,17 @@ def recompute_player_totals(session: Session) -> None:
             if s.position:
                 by_position[s.position] += s.games
         player.position = _main_position(by_position)
+        player.fame = fame_score(
+            ((s.season, s.games, s.tries) for s in seasons),
+            latest=latest_season or player.final_year or 0,
+            prior_games=player.prior_games_estimate,
+            position=player.position,
+        )
+
+    # Household names: as famous as anyone, whatever the data can see of their career.
+    top = max((p.fame for p in session.scalars(select(Player))), default=0.0)
+    for player in session.scalars(select(Player).where(Player.external_id.in_(household))):
+        player.fame = top
 
 
 def latest_seasons(rows: list[SeasonRow], window: int | None) -> list[SeasonRow]:

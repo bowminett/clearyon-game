@@ -100,7 +100,8 @@ class AdminAnswerOut(BaseModel):
     player: PlayerOut
     career_games: int  # in the data
     prior_games_estimate: int  # guessed games before the data starts (veterans only)
-    context_games: int | None  # games in the question's context; None = career decides
+    context_games: int | None  # count in the question's context; None = fame decides
+    fame: int  # how well known (Player.fame, rounded)
     score: int  # obscurity 0-100
     band: BandOut  # what a guess scores now
     auto_band: BandOut  # what the algorithm alone would give
@@ -111,6 +112,7 @@ class AdminQuestionOut(BaseModel):
     id: int
     position: int
     prompt: str
+    context_unit: str  # what context_games counts: "games", "tries" or "field goals"
     answers: list[AdminAnswerOut]  # rarest first
 
 

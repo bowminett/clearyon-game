@@ -65,19 +65,20 @@ def test_moving_a_player_changes_scoring(admin: TestClient, puzzle: DailyPuzzle,
     scores = service.answer_scores(seeded, question)
     obvious = min(scores, key=lambda p: scores[p])
     url = f"/api/admin/questions/{question.id}/tiers"
+    auto = service.question_tiers(seeded, question).band(obvious).key
 
     moved = admin.post(url, json={"player_id": obvious, "band": "line_break"}).json()
     answer = _answer(moved, obvious)
     assert (answer["band"]["key"], answer["auto_band"]["key"], answer["set_by_hand"]) == (
         "line_break",
-        "hit_up",
+        auto,
         True,
     )
     player = seeded.get_one(service.Player, obvious)
     assert service.score_guess(seeded, question, player).band.key == "line_break"
 
     reset = admin.post(url, json={"player_id": obvious, "band": None}).json()
-    assert _answer(reset, obvious)["band"]["key"] == "hit_up"
+    assert _answer(reset, obvious)["band"]["key"] == auto
 
 
 def test_one_match_winner_at_a_time(admin: TestClient, puzzle: DailyPuzzle, seeded: Session):

@@ -4,18 +4,57 @@ Scores are 0-100 and relative to a question's own valid answers: 100 = the most 
 valid answer, 0 = the most obvious. That keeps every question on the same scale whether
 it has 10 valid answers or 400.
 
-Obscurity blends two things (see `blended_scores`): how little a player played in the
-context of the question (games for THAT club, in THAT season...) and how short their
-whole career was. A superstar's brief stint at a club is a clever answer, but not as
-clever as someone nobody has heard of.
+Obscurity blends two things (see `obscurity_scores`):
+- what a player did in the question's context: games for THAT club, or tries for a try
+  question. Little in context = a cleverer answer;
+- how well known they are (`fame_score`): recent games count more than old ones, tries
+  add to it, and fullbacks and halves are better known than props. Hand-picked
+  household names always count as famous.
 """
 
 from bisect import bisect_right
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 
+# --- Fame: how well known a player is, whatever the question --------------------------
 
-def _rank_scores(games: Mapping[int, int]) -> dict[int, float]:
+FAME_DECAY = 0.8  # each season back counts 20% less...
+FAME_FLOOR = 0.35  # ...but never below 35%: a long career long ago still counts
+FAME_TRY_WEIGHT = 2  # a try adds as much fame as 2 games
+POSITION_FAME = {
+    "Fullback": 1.3,
+    "Halfback": 1.25,
+    "Five-Eighth": 1.25,
+    "Hooker": 1.1,
+    "Winger": 1.1,
+    "Centre": 1.1,
+    "Lock": 1.0,
+    "2nd Row": 1.0,
+    "Prop": 0.9,
+}
+
+
+def season_weight(season: int, latest: int) -> float:
+    return max(FAME_FLOOR, FAME_DECAY ** (latest - season))
+
+
+def fame_score(
+    seasons: Iterable[tuple[int, int, int]],
+    latest: int,
+    prior_games: int = 0,
+    position: str | None = None,
+) -> float:
+    """seasons: (season, games, tries). prior_games: estimated games before the data,
+    counted at the floor weight (they're the oldest of all)."""
+    total = sum((g + FAME_TRY_WEIGHT * t) * season_weight(s, latest) for s, g, t in seasons)
+    total += prior_games * FAME_FLOOR
+    return total * POSITION_FAME.get(position or "", 1.0)
+
+
+# --- Obscurity of each answer to one question -----------------------------------------
+
+
+def _rank_scores(games: Mapping[int, float]) -> dict[int, float]:
     """0-100 by how many of the other answers have MORE games. Ties share a score."""
     n = len(games)
     if n == 0:
@@ -31,28 +70,40 @@ def static_scores(games: Mapping[int, int]) -> dict[int, int]:
     return {pid: round(score) for pid, score in _rank_scores(games).items()}
 
 
-CONTEXT_WEIGHT = 0.7  # share of the score from games in the question's context
+CONTEXT_WEIGHT = 0.5  # share of the score from the question's context; the rest is fame
 
 
-def blended_scores(
-    relevant: Mapping[int, int] | None,
-    career: Mapping[int, int],
+def _spread(raw: Mapping[int, float]) -> dict[int, float]:
+    """Stretch to 0-100 so the bands mean the same on every question."""
+    if not raw:
+        return {}
+    lo, hi = min(raw.values()), max(raw.values())
+    if hi == lo:
+        return dict.fromkeys(raw, 100.0)
+    return {pid: 100 * (v - lo) / (hi - lo) for pid, v in raw.items()}
+
+
+def obscurity_scores(
+    context: Mapping[int, int] | None,
+    fame: Mapping[int, float],
     context_weight: float = CONTEXT_WEIGHT,
 ) -> dict[int, float]:
-    """Obscurity of each valid answer, mixing context games with career games.
+    """Obscurity of each valid answer (0-100, higher = rarer).
 
-    relevant: games that fit the question (e.g. games for that club), or None when the
-    question has no useful context (everyone played exactly one grand final), in which
-    case career games decide alone. Both maps must have the same keys.
+    context: what each player did in the question's context (games for that club, tries
+    for a try question), or None when there's nothing useful (everyone played one grand
+    final), so fame decides alone. Both maps must have the same keys.
     """
-    career_scores = _rank_scores(career)
-    if relevant is None:
-        return career_scores
-    context_scores = _rank_scores(relevant)
-    return {
-        pid: context_weight * context_scores[pid] + (1 - context_weight) * career_scores[pid]
-        for pid in career
-    }
+    fame_scores = _rank_scores(fame)
+    if context is None:
+        return _spread(fame_scores)
+    context_scores = _rank_scores(context)
+    return _spread(
+        {
+            pid: context_weight * context_scores[pid] + (1 - context_weight) * fame_scores[pid]
+            for pid in fame
+        }
+    )
 
 
 def crowd_weight(total_guesses: int, full_trust_at: int = 500, max_weight: float = 0.7) -> float:
@@ -70,8 +121,8 @@ def blend(static: int, pick_share: float, weight: float) -> int:
 
 
 # --- Scoring bands ----------------------------------------------------------------------
-# The rarity score (0-100) decides the band; the band decides the points (and, later,
-# how many metres the player runs on the pitch).
+# An answer's RANK among the question's answers decides its band (see `rank_band`); the
+# band decides the points (and, later, how many metres the player runs on the pitch).
 
 
 @dataclass(frozen=True)
@@ -79,14 +130,13 @@ class Band:
     key: str
     label: str
     points: int
-    min_score: int = 0  # lowest rarity score that earns this band
 
 
 MATCH_WINNER = Band("match_winner", "Match winner", 100)
-TRY_TIME = Band("try_time", "Try time", 85, min_score=90)
-LINE_BREAK = Band("line_break", "Line break", 60, min_score=70)
-TACKLE_BREAK = Band("tackle_break", "Tackle break", 30, min_score=40)
-HIT_UP = Band("hit_up", "Hit-up", 10, min_score=0)
+TRY_TIME = Band("try_time", "Try time", 85)
+LINE_BREAK = Band("line_break", "Line break", 60)
+TACKLE_BREAK = Band("tackle_break", "Tackle break", 30)
+HIT_UP = Band("hit_up", "Hit-up", 10)
 # A name that doesn't fit the question. Never recorded: the player just tries again.
 INVALID = Band("invalid", "Invalid", 0)
 TIME_UP = Band("time_up", "Time up", 0)  # ran out of time
@@ -95,8 +145,45 @@ SCORING_BANDS = (TRY_TIME, LINE_BREAK, TACKLE_BREAK, HIT_UP)  # highest first
 BANDS = {b.key: b for b in (MATCH_WINNER, *SCORING_BANDS, TIME_UP)}  # recordable bands
 
 
-def band_for_score(score: int) -> Band:
-    return next(b for b in SCORING_BANDS if score >= b.min_score)
+# How answers are shared between bands, by rank (most obvious first):
+MAX_HIT_UPS = 5  # only the handful of most obvious answers are hit-ups...
+HIT_UP_SHARE = 0.15  # ...about 15% of a smaller pool
+SMALL_POOL = 10  # this many answers or fewer: any answer is hard to find, so no hit-ups
+# Of the rest (fraction of the way from least to most obscure), the middle bands get most:
+TACKLE_BREAK_UNTIL = 0.5  # lower half: tackle break
+LINE_BREAK_UNTIL = 0.85  # next 35%: line break; top 15%: try time
+# In a small pool, everything moves up: the lower third tackle break, then line break,
+# top 25% try time. In a tiny pool (TINY_POOL or fewer) nothing is below a line break.
+SMALL_TACKLE_BREAK_UNTIL = 0.35
+SMALL_LINE_BREAK_UNTIL = 0.75
+TINY_POOL = 5
+
+
+def hit_up_count(pool: int) -> int:
+    if pool <= SMALL_POOL:
+        return 0
+    return min(MAX_HIT_UPS, max(1, round(HIT_UP_SHARE * pool)))
+
+
+def rank_band(score: float, scores: Collection[float]) -> Band:
+    """Band for an answer with this obscurity among all the question's `scores`.
+
+    Ties share a band: an answer's rank is how many answers are strictly more obvious.
+    """
+    pool = len(scores)
+    more_obvious = sum(1 for s in scores if s < score)
+    hit_ups = hit_up_count(pool)
+    if more_obvious < hit_ups:
+        return HIT_UP
+    rest = pool - hit_ups
+    position = (more_obvious - hit_ups) / (rest - 1) if rest > 1 else 1.0  # 0 → 1 rarer
+    if pool <= SMALL_POOL:
+        if position < SMALL_TACKLE_BREAK_UNTIL and pool > TINY_POOL:
+            return TACKLE_BREAK
+        return LINE_BREAK if position < SMALL_LINE_BREAK_UNTIL else TRY_TIME
+    if position < TACKLE_BREAK_UNTIL:
+        return TACKLE_BREAK
+    return LINE_BREAK if position < LINE_BREAK_UNTIL else TRY_TIME
 
 
 # Below, `scores` maps each valid answer to its obscurity (0-100, higher = rarer).
@@ -143,4 +230,4 @@ def award(
         return overrides[player_id]
     if player_id in rarest_players(_unset(scores, overrides)):
         return TRY_TIME  # tied for rarest but not the chosen winner
-    return band_for_score(round(scores[player_id]))
+    return rank_band(scores[player_id], list(scores.values()))

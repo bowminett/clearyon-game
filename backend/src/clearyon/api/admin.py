@@ -13,6 +13,7 @@ from clearyon.api.routes import DbSession, _band_out, _player_out
 from clearyon.api.schemas import AdminAnswerOut, AdminPuzzleOut, AdminQuestionOut, TierIn
 from clearyon.config import Settings, get_settings
 from clearyon.game import service
+from clearyon.game.templates import TEMPLATES
 from clearyon.models import Player, PuzzleQuestion
 
 
@@ -40,6 +41,7 @@ def _question_out(session: DbSession, question: PuzzleQuestion) -> AdminQuestion
                 career_games=player.career_games,
                 prior_games_estimate=player.prior_games_estimate,
                 context_games=tiers.relevant[pid] if tiers.relevant is not None else None,
+                fame=round(tiers.fame[pid]),
                 score=round(tiers.scores[pid]),
                 band=_band_out(tiers.band(pid)),
                 auto_band=_band_out(tiers.auto_band(pid)),
@@ -47,7 +49,11 @@ def _question_out(session: DbSession, question: PuzzleQuestion) -> AdminQuestion
             )
         )
     return AdminQuestionOut(
-        id=question.id, position=question.position, prompt=question.prompt, answers=answers
+        id=question.id,
+        position=question.position,
+        prompt=question.prompt,
+        context_unit=TEMPLATES[question.template_key].context_unit,
+        answers=answers,
     )
 
 
