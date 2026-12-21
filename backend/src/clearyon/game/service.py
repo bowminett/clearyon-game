@@ -222,7 +222,7 @@ def review(session: Session, puzzle: DailyPuzzle, session_id: str) -> list[Quest
 @dataclass(frozen=True)
 class Standing:
     players: int  # everyone who finished this set, you included
-    beat_percent: int | None  # share of the others you beat (100 if alone); None = not finished
+    rank: int | None  # 1 = top score; equal totals share a rank. None = you haven't finished
 
 
 def standing(session: Session, puzzle: DailyPuzzle, session_id: str) -> Standing:
@@ -236,11 +236,9 @@ def standing(session: Session, puzzle: DailyPuzzle, session_id: str) -> Standing
     totals = {sid: total for sid, total, answered in rows if answered == len(ids)}
     mine = totals.pop(session_id, None)
     if mine is None:
-        return Standing(players=len(totals), beat_percent=None)
-    if not totals:
-        return Standing(players=1, beat_percent=100)  # first to finish: nobody to lose to
-    beaten = sum(total < mine for total in totals.values())
-    return Standing(players=len(totals) + 1, beat_percent=round(100 * beaten / len(totals)))
+        return Standing(players=len(totals), rank=None)
+    ahead = sum(total > mine for total in totals.values())
+    return Standing(players=len(totals) + 1, rank=ahead + 1)
 
 
 def _review_question(session: Session, question: PuzzleQuestion, guess: Guess) -> QuestionReview:

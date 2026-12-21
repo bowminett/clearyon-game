@@ -30,7 +30,7 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
   return (
     <section className="screen review">
       <h2>Full time</h2>
-      <ScoreClimb metres={review.total_points} beatPercent={review.beat_percent} />
+      <ScoreClimb metres={review.total_points} place={review.rank} />
       <StreakLine date={puzzle.date} />
       <NextSet at={review.next_puzzle_at} />
       <button type="button" className="primary" onClick={share}>
@@ -86,7 +86,7 @@ const RANK_SOUND: BandKey[] = ['tackle_break', 'line_break', 'try_time', 'match_
  * runs up the line, the rank name changes as it passes each one, and the standing
  * appears when it stops.
  */
-function ScoreClimb({ metres, beatPercent }: { metres: number; beatPercent: number | null }) {
+function ScoreClimb({ metres, place }: { metres: number; place: number | null }) {
   const [shown, setShown] = useState(() => (prefersReducedMotion() ? metres : 0))
   const done = shown >= metres
 
@@ -124,9 +124,7 @@ function ScoreClimb({ metres, beatPercent }: { metres: number; beatPercent: numb
       <p className="total">
         <strong>{Math.floor(shown)}m</strong>
       </p>
-      {beatPercent !== null && (
-        <p className="standing">Better than {beatPercent}% of players today</p>
-      )}
+      {place !== null && <p className="standing">Rank {place} today</p>}
       <RankLine metres={shown} done={done} />
     </div>
   )
