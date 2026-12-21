@@ -74,4 +74,4 @@ cd web; npm run lint; npm test; npm run build
 - Rarity blends **games in the question's context** (e.g. for that club; each template's `relevant_games`) with **career games**, 70/30 (`rarity.blended_scores`). Careers start at the first scraped season (2010), so earlier games aren't counted. Crowd pick-rates (`rarity.blend`) are ready to be wired in once guesses build up.
 - Questions about one season lean recent (`templates.pick_season`): the latest 10 seasons are 4x as likely as older ones.
 - nrl.com occasionally gives one player two ids: add the pair to `pipeline/player_merges.csv` and re-ingest (from a fresh database, so the old duplicate disappears).
-- Deploy: frontend to Cloudflare Pages/Vercel, API to Fly.io/Render, Postgres on Neon/Supabase, nightly `clearyon generate` via a scheduled GitHub Action.
+- Deploy: one Fly.io machine in Sydney serves the API and the built game, with SQLite on a volume. Merges to `main` deploy automatically, and a nightly GitHub Action backs up and keeps puzzles two weeks ahead. See [docs/deploy.md](docs/deploy.md).

@@ -1,0 +1,36 @@
+# Fly.io settings for the live game. Docs: https://fly.io/docs/reference/configuration/
+# Secrets (CLEARYON_ADMIN_TOKEN) are NOT here: set them with `fly secrets set`.
+# Other settings come from the Dockerfile's ENV lines.
+
+app = "clearyon"           # change to the name you pick with `fly apps create`
+primary_region = "syd"     # Sydney: closest to the players
+
+[build]
+  dockerfile = "Dockerfile"
+
+# The game database lives on this disk, so it survives deploys and restarts.
+# Fly snapshots it daily; see docs/deploy.md for retention and restores.
+[mounts]
+  source = "clearyon_data"
+  destination = "/data"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Keep one machine always on: the nightly job needs it running to SSH in, and players
+  # shouldn't wait for a cold start at midnight.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  # Fly restarts the machine if this stops answering.
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "30s"
+    method = "GET"
+    path = "/api/health"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
