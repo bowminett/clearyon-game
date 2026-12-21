@@ -1,0 +1,52 @@
+# Ships main to Fly.io once CI has passed on it. Also runnable by hand (Actions tab →
+# Deploy → Run workflow) to redeploy, or to roll back by giving an older commit.
+name: Deploy
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Commit SHA, tag or branch to deploy (blank = latest main)"
+        required: false
+
+# One deploy at a time, and never two jobs poking the database together.
+concurrency:
+  group: fly-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    # Only after a green CI run for a push to main (not for pull requests).
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+      # A fresh copy before new code (and any migration) touches the database.
+      # If the app is down this can't run; carry on so a fix can still ship.
+      - name: Back up the database
+        continue-on-error: true
+        run: flyctl ssh console -C "clearyon backup --keep 14"
+      - name: Deploy
+        run: flyctl deploy --remote-only
+      - name: Check the live site answers
+        run: |
+          app=$(grep -E '^app *=' fly.toml | sed -E 's/.*"(.*)".*/\1/')
+          for i in 1 2 3 4 5 6; do
+            curl -fsS "https://$app.fly.dev/api/health" && exit 0
+            sleep 10
+          done
+          echo "::error::https://$app.fly.dev/api/health did not answer after deploy"
+          exit 1

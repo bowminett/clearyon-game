@@ -1,0 +1,25 @@
+# Files Docker never sends to the builder. Secrets first: the admin token lives in .env.
+.env
+.env.*
+!.env.example
+
+# Databases and local data (production's live on the Fly volume)
+data/
+**/*.db
+**/*.sqlite*
+
+# Rebuilt inside the image
+**/.venv
+**/node_modules
+web/dist
+
+# Tooling noise
+.git
+.claude
+.github
+.vscode
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.coverage
+**/htmlcov

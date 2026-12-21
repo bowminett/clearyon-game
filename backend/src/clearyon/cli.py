@@ -10,8 +10,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from clearyon.config import get_settings
-from clearyon.db import SessionLocal
-from clearyon.game import service
+from clearyon.db import SessionLocal, backup_sqlite, restore_sqlite, sqlite_path
+from clearyon.game import service, stats
 from clearyon.game.generator import generate_puzzle
 from clearyon.game.names import MatchKind
 from clearyon.models import Player, PuzzleQuestion
@@ -48,10 +48,18 @@ def seed(players: int = 600) -> None:
 def generate(
     start: Annotated[str | None, typer.Option(help="YYYY-MM-DD, default today")] = None,
     days: Annotated[int, typer.Option(help="How many consecutive days to generate")] = 1,
+    quiet: Annotated[
+        bool,
+        typer.Option(
+            help="Print no questions or player names, only counts. For logs others can read "
+            "(the nightly GitHub Action's logs are public)."
+        ),
+    ] = False,
 ) -> None:
     """Generate daily puzzles (skips days that already have one) and flag rarest-answer ties."""
     first = date.fromisoformat(start) if start else service.today()
     settings = get_settings()
+    tied_dates: list[date] = []
     with SessionLocal() as session:
         for offset in range(days):
             d = first + timedelta(days=offset)
@@ -61,10 +69,21 @@ def generate(
                 n_questions=settings.questions_per_puzzle,
                 min_answers=settings.min_answers_per_question,
             )
+            if quiet:
+                if any(service.rarest_tie(session, q) for q in puzzle.questions):
+                    tied_dates.append(d)
+                continue
             rprint(f"[bold]{d}[/bold]")
             for q in puzzle.questions:
                 rprint(f"  {q.position}. {q.prompt}  [dim](question {q.id})[/dim]")
                 _warn_tie(session, q)
+        if quiet:
+            last = stats.last_puzzle_date(session)
+            ahead = (last - service.today()).days if last else -1
+            rprint(f"Puzzles ready through {last} ({ahead} days ahead).")
+            if tied_dates:
+                listed = ", ".join(str(d) for d in tied_dates)
+                rprint(f"Rarest-answer ties to pick on the #admin page: {listed}")
 
 
 def _warn_tie(session: Session, question: PuzzleQuestion) -> None:
@@ -137,6 +156,62 @@ def _ask_for_player(session: Session) -> list[Player]:
         if match.kind is MatchKind.EXACT:
             return [p for pid in match.player_ids if (p := session.get(Player, pid))]
         rprint("[yellow]No player by that name, try their full name[/yellow]")
+
+
+@app.command()
+def backup(
+    folder: Annotated[
+        Path | None, typer.Argument(help="Where to put the copy (default: backups/ by the DB)")
+    ] = None,
+    keep: Annotated[int, typer.Option(min=1, help="How many copies to keep")] = 14,
+) -> None:
+    """Save a consistent copy of the SQLite game database, dropping the oldest copies."""
+    url = get_settings().database_url
+    try:
+        dest = backup_sqlite(url, folder or _backup_dir(url), keep)
+    except (ValueError, FileNotFoundError) as err:
+        rprint(f"[red]Backup failed: {err}[/red]")
+        raise typer.Exit(1) from None
+    rprint(f"[green]Backed up to {dest} ({dest.stat().st_size // 1024} KB)[/green]")
+
+
+def _backup_dir(database_url: str) -> Path:
+    """backups/ next to the database file: on production's volume, so copies survive deploys."""
+    path = sqlite_path(database_url)
+    return path.parent / "backups" if path else Path("backups")
+
+
+@app.command()
+def restore(
+    backup_file: Annotated[Path, typer.Argument(help="A copy made by `clearyon backup`")],
+    folder: Annotated[
+        Path | None, typer.Option(help="Where the safety copy goes (default: backups/ by the DB)")
+    ] = None,
+) -> None:
+    """Put a backup back as the live database. Saves a copy of the current one first."""
+    url = get_settings().database_url
+    if not backup_file.is_file():
+        rprint(f"[red]No such file: {backup_file}[/red]")
+        raise typer.Exit(1)
+    try:
+        safety = backup_sqlite(url, folder or _backup_dir(url), keep=1000)
+        restore_sqlite(backup_file, url)
+    except (ValueError, FileNotFoundError) as err:
+        rprint(f"[red]Restore failed: {err}[/red]")
+        raise typer.Exit(1) from None
+    rprint(f"[green]Restored {backup_file}. The database as it was is saved at {safety}[/green]")
+
+
+@app.command("stats")
+def show_stats(days: Annotated[int, typer.Option(help="How many recent days")] = 14) -> None:
+    """Players per day (one per browser), and how far ahead puzzles exist."""
+    last_day = service.today()
+    with SessionLocal() as session:
+        counts = stats.daily_players(session, last_day - timedelta(days=days - 1), last_day)
+        for offset in range(days - 1, -1, -1):
+            d = last_day - timedelta(days=offset)
+            rprint(f"{d}  {counts.get(d, 0):>6} players")
+        rprint(f"Puzzles exist through {stats.last_puzzle_date(session)}")
 
 
 @app.command()

@@ -1,0 +1,43 @@
+# Every night: back up the game database and keep puzzles two weeks ahead.
+# This repo is public, so these logs are too: commands here print counts and dates only,
+# never questions or player names. A failure turns the run red and GitHub emails you.
+#
+# GitHub pauses scheduled workflows in a public repo after 60 days with no commits; it
+# emails a warning first. Re-enable from the Actions tab (or push anything).
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 16 * * *" # 16:00 UTC = 3am Sydney in summer (AEDT), 2am in winter (AEST)
+  workflow_dispatch:
+
+concurrency:
+  group: fly-production
+  cancel-in-progress: false
+
+jobs:
+  backup-and-puzzles:
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v5 # only for fly.toml (which app to talk to)
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+
+      - name: Back up the database (kept on the Fly volume, newest 14)
+        run: |
+          out=$(flyctl ssh console -C "clearyon backup --keep 14")
+          echo "$out"
+          echo "$out" | grep -q "Backed up to" || { echo "::error::Backup failed"; exit 1; }
+
+      - name: Make sure puzzles exist two weeks ahead
+        run: |
+          out=$(flyctl ssh console -C "clearyon generate --days 15 --quiet")
+          echo "$out"
+          echo "$out" | grep -q "Puzzles ready through" \
+            || { echo "::error::Puzzle generation failed"; exit 1; }
+          echo "$out" >> "$GITHUB_STEP_SUMMARY"
+          if echo "$out" | grep -q "ties to pick"; then
+            echo "::warning::Some upcoming questions have a rarest-answer tie: pick a match winner on the #admin page"
+          fi

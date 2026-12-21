@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     admin_token: str | None = None
     database_url: str = f"sqlite:///{(DATA_DIR / 'clearyon.db').as_posix()}"
     cors_origins: list[str] = ["http://localhost:5173"]
+    # The built web game (`npm run build`). When this folder exists the API serves it too,
+    # so in production the page and /api share one address (no CORS needed).
+    web_dist_dir: Path = REPO_ROOT / "web" / "dist"
     # The "day" of the daily puzzle rolls over at midnight in this timezone.
     timezone: str = "Australia/Sydney"
     questions_per_puzzle: int = 6  # a six-tackle set
