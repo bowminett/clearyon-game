@@ -64,12 +64,16 @@ header h1 {
   color: var(--muted);
 }
 
-/* Pitch */
+/* The question (or result) panel and the pitch. The pitch goes under the question so it
+   stays in view when the phone keyboard opens, and on top while an answer is revealed. */
+.stage { display: flex; flex-direction: column; gap: 18px; }
+.stage.pitch-first .pitch { order: -1; }
+
+/* Pitch: no frame, just ink lines top and bottom, so it reads as part of the page.
+   On phones it runs edge to edge. */
 .pitch {
   position: relative;
-  border: 4px solid var(--ink);
-  box-shadow: 6px 6px 0 var(--ink);
-  margin-bottom: 18px;
+  border-block: 4px solid var(--ink);
   background: var(--green);
 }
 .pitch canvas { display: block; width: 100%; image-rendering: pixelated; }
@@ -132,7 +136,8 @@ button:disabled { opacity: 0.5; cursor: default; }
 .intro p { margin: 0 0 8px; }
 .bands { list-style: none; padding: 0; margin: 8px 0; line-height: 1.5; }
 
-/* Question */
+/* Question: each new tackle slides in */
+.question { animation: slide-in 0.25s steps(5) both; }
 .question-meta {
   display: flex;
   justify-content: space-between;
@@ -289,6 +294,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 
 @media (max-width: 480px) {
   :root { font-size: 20px; }
+  .pitch { margin-inline: -12px; }
   header h1 { font-size: 20px; }
   .screen { padding: 14px; }
   .screen h2 { font-size: 12px; }
@@ -298,6 +304,10 @@ button:disabled { opacity: 0.5; cursor: default; }
 @keyframes pop {
   from { transform: scale(0.3); opacity: 0; }
   to { transform: scale(1); opacity: 1; }
+}
+@keyframes slide-in {
+  from { transform: translateX(40px); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
 }
 @keyframes shake {
   0%, 100% { transform: translateX(0); }
@@ -381,7 +391,15 @@ button.link {
 .data-note { font-size: 17px; margin: 14px 0 0; }
 .streak { text-align: center; font-size: 20px; margin: 6px 0 0; }
 .rank { margin: 12px auto 4px; max-width: 420px; }
-.rank-name { text-align: center; font-family: var(--pixel); font-size: 16px; margin: 0 0 8px; color: var(--yellow); }
+.rank-name {
+  text-align: center; font-family: var(--pixel); font-size: 16px; margin: 0 0 8px; color: var(--yellow);
+  animation: pop 0.25s steps(3) both; /* re-keyed on each new rank, so it pops as he passes it */
+}
+/* The climb: the standing waits for the marker to stop, and the final rank slams in. */
+.climb .standing { visibility: hidden; }
+.climb.done .standing { visibility: visible; animation: pop 0.3s steps(3) both; }
+.climb.done .rank-name { animation: slam 0.35s steps(4) both; }
+.climb:not(.done) .rank-marker { box-shadow: 0 0 0 3px var(--ink); }
 .rank-line { position: relative; height: 10px; background: var(--grey); }
 .rank-segment { position: absolute; top: 0; bottom: 0; border-right: 2px solid var(--panel); }
 .rank-segment.current { background: var(--yellow); opacity: 0.45; }

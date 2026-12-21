@@ -51,6 +51,23 @@ function note(
 
 /** Short burst of noise: tackles and thuds. */
 function thud(volume = 0.25, duration = 0.18) {
+  noise({ volume, duration, filter: 'lowpass', from: 700 })
+}
+
+/** Fading white noise through a filter; `to` sweeps the filter for a swish. */
+function noise({
+  volume,
+  duration,
+  filter: type,
+  from,
+  to,
+}: {
+  volume: number
+  duration: number
+  filter: BiquadFilterType
+  from: number
+  to?: number
+}) {
   const a = audio()
   if (!a) return
   const buffer = a.createBuffer(1, Math.floor(a.sampleRate * duration), a.sampleRate)
@@ -60,8 +77,9 @@ function thud(volume = 0.25, duration = 0.18) {
   const filter = a.createBiquadFilter()
   const gain = a.createGain()
   src.buffer = buffer
-  filter.type = 'lowpass'
-  filter.frequency.value = 700
+  filter.type = type
+  filter.frequency.setValueAtTime(from, a.currentTime)
+  if (to) filter.frequency.exponentialRampToValueAtTime(to, a.currentTime + duration)
   gain.gain.value = volume
   src.connect(filter).connect(gain).connect(a.destination)
   src.start()
@@ -111,6 +129,18 @@ export const sfx = {
         note(330, 0.5, { slideTo: 110, volume: 0.06 })
         break
     }
+  },
+  /** Moving on to the next question: a quick swish and a rising blip. */
+  next() {
+    noise({ volume: 0.12, duration: 0.22, filter: 'bandpass', from: 600, to: 3000 })
+    note(392, 0.06, { volume: 0.04 })
+    note(784, 0.09, { at: 0.06, volume: 0.04 })
+  },
+  /** Full time: two short blasts and a long one on the ref's whistle. */
+  fullTime() {
+    ;[0, 0.22, 0.44].forEach((at, i) =>
+      note(2100, i === 2 ? 0.55 : 0.14, { at, type: 'triangle', volume: 0.05, slideTo: 2000 }),
+    )
   },
   /** Not part of the run: a wrong answer. */
   invalid() {

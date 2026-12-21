@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
+import type { BandKey } from '../api'
 import { api, type Puzzle, type Review } from '../api'
 import { formatCountdown, useCountdown } from '../countdown'
-import { MAX_METRES, RANKS, rankFor } from '../ranks'
+import { climbAt, climbDuration, MAX_METRES, RANKS, rankFor } from '../ranks'
 import { bandEmoji, buildShareText } from '../share'
+import { sfx } from '../sound'
 import { playedDates, type Results } from '../storage'
 import { computeStreak } from '../streak'
 
@@ -28,13 +30,7 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
   return (
     <section className="screen review">
       <h2>Full time</h2>
-      <p className="total">
-        <strong>{review.total_points}m</strong>
-      </p>
-      {review.beat_percent !== null && (
-        <p className="standing">Better than {review.beat_percent}% of players today</p>
-      )}
-      <RankLine metres={review.total_points} />
+      <ScoreClimb metres={review.total_points} beatPercent={review.beat_percent} />
       <StreakLine date={puzzle.date} />
       <NextSet at={review.next_puzzle_at} />
       <button type="button" className="primary" onClick={share}>
@@ -81,12 +77,69 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
   )
 }
 
-function RankLine({ metres }: { metres: number }) {
+const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The fanfare at the end of the climb, borrowed from the answer reveals. */
+const RANK_SOUND: BandKey[] = ['tackle_break', 'line_break', 'try_time', 'match_winner']
+
+/**
+ * The total and the rank line, climbing from 0 up to the day's metres: the marker
+ * runs up the line, the rank name changes as it passes each one, and the standing
+ * appears when it stops.
+ */
+function ScoreClimb({ metres, beatPercent }: { metres: number; beatPercent: number | null }) {
+  const [shown, setShown] = useState(() => (prefersReducedMotion() ? metres : 0))
+  const done = shown >= metres
+
+  useEffect(() => {
+    if (prefersReducedMotion()) return
+    const startedAt = performance.now()
+    const duration = climbDuration(metres)
+    let raf = 0
+    let lastTick = 0
+    let lastRank = 0
+    const loop = (now: number) => {
+      const m = climbAt(now - startedAt, metres)
+      setShown(m)
+      if (Math.floor(m / 10) > lastTick) {
+        lastTick = Math.floor(m / 10)
+        sfx.tick(m / 6)
+      }
+      const rank = RANKS.indexOf(rankFor(m))
+      if (rank > lastRank) {
+        lastRank = rank
+        sfx.tier(rank)
+      }
+      if (now - startedAt >= duration) {
+        sfx.reveal(RANK_SOUND[RANKS.indexOf(rankFor(metres))])
+        return
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    raf = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(raf)
+  }, [metres])
+
+  return (
+    <div className={done ? 'climb done' : 'climb'}>
+      <p className="total">
+        <strong>{Math.floor(shown)}m</strong>
+      </p>
+      {beatPercent !== null && (
+        <p className="standing">Better than {beatPercent}% of players today</p>
+      )}
+      <RankLine metres={shown} done={done} />
+    </div>
+  )
+}
+
+function RankLine({ metres, done }: { metres: number; done: boolean }) {
   const rank = rankFor(metres)
   const at = (m: number) => `${(100 * Math.min(m, MAX_METRES)) / MAX_METRES}%`
   return (
-    <div className="rank" aria-label={`Rank: ${rank.name}`}>
-      <p className="rank-name">{rank.name}</p>
+    <div className="rank" aria-label={done ? `Rank: ${rank.name}` : undefined}>
+      <p className="rank-name" key={rank.name}>
+        {rank.name}
+      </p>
       <div className="rank-line">
         {RANKS.map((r, i) => (
           <span

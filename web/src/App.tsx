@@ -7,7 +7,7 @@ import { ReviewScreen } from './components/ReviewScreen'
 import { formatDate } from './dates'
 import { skippedStart } from './pitch/reveal'
 import { totalPoints } from './share'
-import { isMuted, setMuted } from './sound'
+import { isMuted, setMuted, sfx } from './sound'
 import { getSessionId, loadResults, saveResults, type Results } from './storage'
 import { QUESTION_SECONDS } from './timer'
 
@@ -62,6 +62,7 @@ export default function App() {
   const current = puzzle.questions.find((q) => !results[q.id])
   const feedback = feedbackFor !== null ? results[feedbackFor] : undefined
 
+  const onIntro = !feedback && current && !started && answered === 0
   let screen
   if (feedback) {
     screen = (
@@ -77,7 +78,7 @@ export default function App() {
     )
   } else if (!current) {
     screen = <ReviewScreen puzzle={puzzle} results={results} sessionId={sessionId} />
-  } else if (!started && answered === 0) {
+  } else if (onIntro) {
     screen = (
       <section className="screen intro">
         <h2>Today's set</h2>
@@ -92,7 +93,15 @@ export default function App() {
           <li>🏉 Try time · 85m</li>
           <li>🏆 Match winner · 100m (the single rarest answer)</li>
         </ul>
-        <button type="button" className="primary" onClick={() => setStarted(true)} autoFocus>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            sfx.next()
+            setStarted(true)
+          }}
+          autoFocus
+        >
           Kick off
         </button>
         <p className="data-note muted">Built on NRL.com match stats, 2010 onwards.</p>
@@ -137,20 +146,25 @@ export default function App() {
           </span>
         </p>
       </header>
-      <Pitch
-        metres={totalPoints(results)}
-        event={
-          feedback && feedbackFor !== null
-            ? {
-                id: feedbackFor,
-                band: feedback.band.key,
-                points: feedback.band.points,
-                start: revealStart,
-              }
-            : null
-        }
-      />
-      {screen}
+      {/* The pitch sits under the question, so it stays on screen when the phone keyboard
+          opens. On the intro, while an answer is revealed and on the results it's on top: CSS
+          `order` moves it without remounting, so the run carries on smoothly. */}
+      <div className={`stage ${onIntro || feedback || !current ? 'pitch-first' : ''}`}>
+        {screen}
+        <Pitch
+          metres={totalPoints(results)}
+          event={
+            feedback && feedbackFor !== null
+              ? {
+                  id: feedbackFor,
+                  band: feedback.band.key,
+                  points: feedback.band.points,
+                  start: revealStart,
+                }
+              : null
+          }
+        />
+      </div>
     </main>
   )
 }
