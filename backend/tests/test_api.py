@@ -151,11 +151,11 @@ def test_review_says_how_many_players_you_beat(client: TestClient, seeded: Sessi
     assert body["next_puzzle_at"].endswith("+11:00") or body["next_puzzle_at"].endswith("+10:00")
 
 
-def test_beat_percent_is_empty_when_you_played_alone(client: TestClient, seeded: Session):
+def test_first_to_finish_beats_everyone(client: TestClient, seeded: Session):
     puzzle = _todays_puzzle(seeded)
     for q in puzzle.questions:
         _guess(client, q, None)
     body = client.get(
         f"/api/puzzles/{puzzle.puzzle_date}/review", params={"session_id": SESSION_ID}
     )
-    assert (body.json()["players"], body.json()["beat_percent"]) == (1, None)
+    assert (body.json()["players"], body.json()["beat_percent"]) == (1, 100)
