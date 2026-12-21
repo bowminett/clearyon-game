@@ -16,6 +16,7 @@ from clearyon.game.templates import (
     OneClubPlayer,
     PlayedAlongside,
     PositionAtClub,
+    PremiershipWithClub,
     TriesForClub,
     TriesInASeason,
 )
@@ -127,3 +128,19 @@ def test_position_counts_every_start_not_just_the_usual_spot(league: Session):
     assert hooker == _ids(league, "Lifer")  # one start there is enough
     bench = PositionAtClub().valid_player_ids(league, {"club_id": eels, "position": "Interchange"})
     assert bench == _ids(league, "Two Club")  # (bench roles are never asked about)
+
+
+def test_grand_final_and_teammate_questions_stay_recent(session: Session):
+    # An old grand final (2015) and a star who retired long ago: neither may be asked about.
+    stars = [row("Old Star", "Knights", 2015, games=200), row("New Star", "Storm", 2024, games=200)]
+    load_rows(session, [*ROWS, *stars])
+    matches = _sides("gf", 2024, 30, "grand-final", "Storm", "Eels", 30, 13) + _sides(
+        "old-gf", 2015, 30, "grand-final", "Titans", "Knights", 20, 10
+    )
+    load_matches(session, matches, [])
+    picks = [random.Random(seed) for seed in range(30)]
+    assert {LostGrandFinal().sample_params(r, session)["club"] for r in picks} == {"Eels"}
+    winners = {PremiershipWithClub().sample_params(r, session)["club"] for r in picks}
+    assert winners == {"Storm"}
+    named = {PlayedAlongside().sample_params(r, session)["player"] for r in picks}
+    assert named == {"New Star"}

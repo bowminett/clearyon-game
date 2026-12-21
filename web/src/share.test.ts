@@ -17,7 +17,7 @@ describe('buildShareText', () => {
 
   it('summarises bands without revealing answers', () => {
     const text = buildShareText('2026-12-13', questions, results)
-    expect(text).toBe('Clearyon 13/12/2026\n🏆⬛⬜\n100m')
+    expect(text).toBe('Clearyon 13/12 100m\n🏆⬛⬜')
     expect(text).not.toContain('Secret Name')
   })
 

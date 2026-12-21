@@ -22,6 +22,19 @@ export function saveResults(date: string, results: Results): void {
   localStorage.setItem(`clearyon:results:${date}`, JSON.stringify(results))
 }
 
+/** Every date this browser has answered at least one question on. */
+export function playedDates(): string[] {
+  const prefix = 'clearyon:results:'
+  const dates: string[] = []
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i)
+    if (key?.startsWith(prefix) && Object.keys(loadResults(key.slice(prefix.length))).length) {
+      dates.push(key.slice(prefix.length))
+    }
+  }
+  return dates
+}
+
 /** When this question was first shown; recorded on the first call. */
 export function questionStartedAt(questionId: number): number {
   const key = `clearyon:started:${questionId}`

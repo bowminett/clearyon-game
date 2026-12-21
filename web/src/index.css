@@ -379,3 +379,20 @@ button.link {
 .standing { text-align: center; margin: 2px 0 6px; font-size: 20px; }
 .next-set { text-align: center; font-size: 18px; margin: 10px 0 0; }
 .data-note { font-size: 17px; margin: 14px 0 0; }
+.streak { text-align: center; font-size: 20px; margin: 6px 0 0; }
+.rank { margin: 12px auto 4px; max-width: 420px; }
+.rank-name { text-align: center; font-family: var(--pixel); font-size: 16px; margin: 0 0 8px; color: var(--yellow); }
+.rank-line { position: relative; height: 10px; background: var(--grey); }
+.rank-segment { position: absolute; top: 0; bottom: 0; border-right: 2px solid var(--panel); }
+.rank-segment.current { background: var(--yellow); opacity: 0.45; }
+.rank-marker {
+  position: absolute; top: -6px; width: 4px; height: 22px; margin-left: -2px;
+  background: var(--yellow);
+}
+.rank-labels { position: relative; height: 34px; font-size: 13px; margin-top: 4px; }
+.rank-labels span {
+  position: absolute; top: 0; padding: 0 2px; box-sizing: border-box;
+  text-align: center; line-height: 1.1; color: var(--muted);
+}
+.rank-labels span.current { color: var(--yellow); }
+.credit { text-align: center; font-size: 14px; opacity: 0.6; margin: 18px 0 4px; }

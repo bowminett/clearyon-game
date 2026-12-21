@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { api, type Puzzle, type Review } from '../api'
 import { formatCountdown, useCountdown } from '../countdown'
+import { MAX_METRES, RANKS, rankFor } from '../ranks'
 import { bandEmoji, buildShareText } from '../share'
-import type { Results } from '../storage'
+import { playedDates, type Results } from '../storage'
+import { computeStreak } from '../streak'
 
 type Props = { puzzle: Puzzle; results: Results; sessionId: string }
 
@@ -30,11 +32,10 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
         <strong>{review.total_points}m</strong>
       </p>
       {review.beat_percent !== null && (
-        <p className="standing">
-          Better than {review.beat_percent}% of {(review.players - 1).toLocaleString()} other{' '}
-          {review.players === 2 ? 'player' : 'players'}
-        </p>
+        <p className="standing">Better than {review.beat_percent}% of players today</p>
       )}
+      <RankLine metres={review.total_points} />
+      <StreakLine date={puzzle.date} />
       <NextSet at={review.next_puzzle_at} />
       <button type="button" className="primary" onClick={share}>
         {copied ? 'Copied!' : 'Share result'}
@@ -75,7 +76,48 @@ export function ReviewScreen({ puzzle, results, sessionId }: Props) {
           <p className="muted">{q.valid_answer_count} valid answers</p>
         </article>
       ))}
+      <p className="credit muted">game by bowbuilds</p>
     </section>
+  )
+}
+
+function RankLine({ metres }: { metres: number }) {
+  const rank = rankFor(metres)
+  const at = (m: number) => `${(100 * Math.min(m, MAX_METRES)) / MAX_METRES}%`
+  return (
+    <div className="rank" aria-label={`Rank: ${rank.name}`}>
+      <p className="rank-name">{rank.name}</p>
+      <div className="rank-line">
+        {RANKS.map((r, i) => (
+          <span
+            key={r.name}
+            className={r === rank ? 'rank-segment current' : 'rank-segment'}
+            style={{ left: at(r.from), width: at((RANKS[i + 1]?.from ?? MAX_METRES) - r.from) }}
+          />
+        ))}
+        <span className="rank-marker" style={{ left: at(metres) }} />
+      </div>
+      <div className="rank-labels">
+        {RANKS.map((r, i) => (
+          <span
+            key={r.name}
+            className={r === rank ? 'current' : undefined}
+            style={{ left: at(r.from), width: at((RANKS[i + 1]?.from ?? MAX_METRES) - r.from) }}
+          >
+            {r.name}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function StreakLine({ date }: { date: string }) {
+  const { current, best } = computeStreak(playedDates(), date)
+  return (
+    <p className="streak">
+      🔥 {current}-day streak <span className="muted">· best {best}</span>
+    </p>
   )
 }
 

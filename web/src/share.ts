@@ -1,6 +1,6 @@
 // Spoiler-free share text: bands only, never player names.
 import type { BandKey, Question } from './api'
-import { formatDate } from './dates'
+import { formatShortDate } from './dates'
 import type { Results } from './storage'
 
 const BAND_EMOJI: Record<BandKey, string> = {
@@ -22,5 +22,5 @@ export function totalPoints(results: Results): number {
 
 export function buildShareText(date: string, questions: Question[], results: Results): string {
   const squares = questions.map((q) => bandEmoji(results[q.id]?.band.key)).join('')
-  return `Clearyon ${formatDate(date)}\n${squares}\n${totalPoints(results)}m`
+  return `Clearyon ${formatShortDate(date)} ${totalPoints(results)}m\n${squares}`
 }
