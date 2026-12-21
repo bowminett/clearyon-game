@@ -31,7 +31,40 @@ THROWBACK_WEIGHT = 0.25
 TRY_AGAINST_SEASONS_BACK = 2
 TRY_FOR_CLUB_SEASONS_BACK = 3
 CLUB_IN_SEASON_SEASONS_BACK = 5
-# Grand finals are one famous match each, so they may go back through all the data.
+# Grand finals and teammates: keep to what people remember, i.e. the last few seasons.
+GRAND_FINAL_SEASONS_BACK = 5  # a grand final, or a club's grand final win or loss
+TEAMMATE_SEASONS_BACK = 5  # the named player must have played this recently
+
+
+def _latest_season(session: Session) -> int:
+    latest = session.scalar(select(func.max(Match.season)))
+    if latest is None:
+        raise NoQuestionError
+    return latest
+
+
+def _recent_grand_finals(session: Session) -> list[tuple[int, int, int | None]]:
+    """(home, away, winner) club ids of the grand finals in the last few seasons."""
+    since = _latest_season(session) - GRAND_FINAL_SEASONS_BACK + 1
+    return [
+        (home, away, winner)
+        for home, away, winner in session.execute(
+            select(Match.home_club_id, Match.away_club_id, Match.winner_club_id).where(
+                Match.stage == GRAND_FINAL, Match.season >= since
+            )
+        )
+    ]
+
+
+# Question families: a daily set takes at most one question from each, so a day never
+# has, say, three different "scored a try..." questions. Keys are shown in the admin page.
+CLUB_CAREERS = "Club careers"  # which clubs, how many clubs
+CLUB_GAMES = "Club games"  # games for a club, or in one season
+SCORING = "Scoring"  # tries and field goals
+FINALS = "Finals"
+POSITIONS = "Positions"
+TEAMMATES = "Teammates"
+FAMILIES = (CLUB_CAREERS, CLUB_GAMES, SCORING, FINALS, POSITIONS, TEAMMATES)
 
 
 class NoQuestionError(Exception):
@@ -40,6 +73,7 @@ class NoQuestionError(Exception):
 
 class QuestionTemplate(Protocol):
     key: ClassVar[str]
+    family: ClassVar[str]  # one of FAMILIES
     # Fewest valid answers for a question to be fair. None = the generator's default.
     min_answers: ClassVar[int | None]
     # How much more the busiest answer must have played than the quietest (see
@@ -107,6 +141,7 @@ def _random_club(rng: random.Random, session: Session, exclude: int | None = Non
 
 class PlayedForBoth:
     key: ClassVar[str] = "played_for_both"
+    family: ClassVar[str] = CLUB_CAREERS
     min_answers: ClassVar[int | None] = 3  # club switchers are scarce, so allow smaller answer sets
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
@@ -139,6 +174,7 @@ class PositionAtClub:
     so utility players count wherever they lined up, not just their usual position)."""
 
     key: ClassVar[str] = "position_at_club"
+    family: ClassVar[str] = POSITIONS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
@@ -172,6 +208,7 @@ class PositionAtClub:
 
 class PlayedForClubInSeason:
     key: ClassVar[str] = "club_in_season"
+    family: ClassVar[str] = CLUB_GAMES
     max_back: ClassVar[int] = CLUB_IN_SEASON_SEASONS_BACK
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
@@ -201,6 +238,7 @@ class PlayedForClubInSeason:
 
 class ScoredTryForClubInSeason:
     key: ClassVar[str] = "try_for_club_in_season"
+    family: ClassVar[str] = SCORING
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "tries"
@@ -243,13 +281,14 @@ def _club_name(session: Session, club_id: int) -> str:
 
 class PlayedInGrandFinal:
     key: ClassVar[str] = "grand_final_in_season"
+    family: ClassVar[str] = FINALS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
         seasons = list(session.scalars(select(Match.season).where(Match.stage == GRAND_FINAL)))
-        return {"season": pick_season(rng, seasons)}
+        return {"season": pick_season(rng, seasons, max_back=GRAND_FINAL_SEASONS_BACK)}
 
     def prompt(self, params: Params) -> str:
         return f"Name a player who played in the {params['season']} grand final"
@@ -268,20 +307,14 @@ class PlayedInGrandFinal:
 
 class PremiershipWithClub:
     key: ClassVar[str] = "premiership_with_club"
+    family: ClassVar[str] = FINALS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
-        winners = sorted(
-            {
-                club_id
-                for club_id in session.scalars(
-                    select(Match.winner_club_id).where(Match.stage == GRAND_FINAL)
-                )
-                if club_id is not None  # a drawn grand final has no winner
-            }
-        )
+        # Clubs that won one recently (a drawn grand final has no winner).
+        winners = sorted({w for _, _, w in _recent_grand_finals(session) if w is not None})
         club_id = _choice(rng, winners)
         return {"club_id": club_id, "club": _club_name(session, club_id)}
 
@@ -304,6 +337,7 @@ class PremiershipWithClub:
 
 class FinalsTryForClub:
     key: ClassVar[str] = "finals_try_for_club"
+    family: ClassVar[str] = FINALS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "tries"
@@ -345,6 +379,7 @@ class FinalsTryForClub:
 
 class TryAgainstClubInSeason:
     key: ClassVar[str] = "try_against_club_in_season"
+    family: ClassVar[str] = SCORING
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "tries"
@@ -395,6 +430,7 @@ def _first_season(session: Session) -> int:
 
 class TriesInASeason:
     key: ClassVar[str] = "tries_in_a_season"
+    family: ClassVar[str] = SCORING
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
@@ -420,6 +456,7 @@ class TriesInASeason:
 
 class TriesForClub:
     key: ClassVar[str] = "tries_for_club"
+    family: ClassVar[str] = SCORING
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 1.5
     context_unit: ClassVar[str] = "tries"
@@ -455,6 +492,7 @@ class TriesForClub:
 
 class GamesForClub:
     key: ClassVar[str] = "games_for_club"
+    family: ClassVar[str] = CLUB_GAMES
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 1.5
     context_unit: ClassVar[str] = "games"
@@ -488,6 +526,7 @@ class GamesForClub:
 
 class ClubCount:
     key: ClassVar[str] = "club_count"
+    family: ClassVar[str] = CLUB_CAREERS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
@@ -516,6 +555,7 @@ class ClubCount:
 
 class OneClubPlayer:
     key: ClassVar[str] = "one_club_player"
+    family: ClassVar[str] = CLUB_CAREERS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 1.5
     context_unit: ClassVar[str] = "games"
@@ -550,19 +590,18 @@ class OneClubPlayer:
 
 class LostGrandFinal:
     key: ClassVar[str] = "lost_grand_final"
+    family: ClassVar[str] = FINALS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
 
     def sample_params(self, rng: random.Random, session: Session) -> Params:
+        # Clubs that lost one recently.
         losers = sorted(
             {
                 loser
-                for home, away, winner in session.execute(
-                    select(Match.home_club_id, Match.away_club_id, Match.winner_club_id).where(
-                        Match.stage == GRAND_FINAL, Match.winner_club_id.is_not(None)
-                    )
-                )
+                for home, away, winner in _recent_grand_finals(session)
+                if winner is not None
                 for loser in (home, away)
                 if loser != winner
             }
@@ -589,6 +628,7 @@ class LostGrandFinal:
 
 class GrandFinalTry:
     key: ClassVar[str] = "grand_final_try"
+    family: ClassVar[str] = FINALS
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
@@ -622,6 +662,7 @@ class GrandFinalTry:
 
 class HatTrickForClub:
     key: ClassVar[str] = "hat_trick_for_club"
+    family: ClassVar[str] = SCORING
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "tries"
@@ -648,6 +689,7 @@ class HatTrickForClub:
 
 class PlayedAlongside:
     key: ClassVar[str] = "played_alongside"
+    family: ClassVar[str] = TEAMMATES
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
@@ -659,6 +701,7 @@ class PlayedAlongside:
             session.execute(
                 select(Player.id, Player.name)
                 .where(Player.career_games + Player.prior_games_estimate >= self.MIN_STAR_GAMES)
+                .where(Player.final_year > _latest_season(session) - TEAMMATE_SEASONS_BACK)
                 .order_by(Player.id)
             )
         )
@@ -689,6 +732,7 @@ class PlayedAlongside:
 
 class FieldGoalForClub:
     key: ClassVar[str] = "field_goal_for_club"
+    family: ClassVar[str] = SCORING
     min_answers: ClassVar[int | None] = 4  # field goals are rare: smaller answer sets are fine
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "field goals"
