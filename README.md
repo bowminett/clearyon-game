@@ -1,7 +1,7 @@
 # Clearyon
 
-A daily NRL game: five questions, and for each one you name the **rarest** player you can
-that still fits. Obvious answers score near 0, deep cuts score near 100.
+A daily NRL game: six questions, and for each one you name the **rarest** player you can
+that still fits. Obvious answers score closer to 0 whilst the rarest "Match Winner" scores 100.
 
 ## How it fits together
 
