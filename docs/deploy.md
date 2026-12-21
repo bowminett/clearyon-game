@@ -7,7 +7,7 @@ your Fly app name (the one in `fly.toml`).
 ## How it fits together
 
 ```
-players ──https──▶ NAME.fly.dev (or your domain) ── Fly.io, Sydney ──────────────┐
+players ──https──▶ NAME.fly.dev (or your domain) ── Fly.io, Singapore ───────────┐
                    │ one machine running the Docker image from ./Dockerfile      │
                    │   uvicorn + FastAPI   /api/*   (the game API)               │
                    │                       /*       (the built React game)       │
@@ -55,7 +55,8 @@ never regenerated.
    ```powershell
    iwr https://fly.io/install.ps1 -useb | iex
    ```
-   Open a new terminal so `fly` is on your PATH, then:
+   Open a new terminal so `fly` is on your PATH (it installs to `%USERPROFILE%\.fly\bin`;
+   if `fly` still isn't found, run it as `& "$env:USERPROFILE\.fly\bin\flyctl.exe"`), then:
    ```powershell
    fly auth signup
    ```
@@ -67,10 +68,10 @@ never regenerated.
    ```
    Put the same name in `fly.toml` (`app = "NAME"`), commit it, and merge.
 
-3. **Create the volume** for the database, in Sydney, with snapshots kept for 30 days.
+3. **Create the volume** for the database, in Singapore (Fly's closest region to Australia now that it has no Sydney), with snapshots kept for 30 days.
    Fly warns that one volume means no redundancy: that's expected, answer `y`.
    ```powershell
-   fly volumes create clearyon_data --app NAME --region syd --size 1 --snapshot-retention 30
+   fly volumes create clearyon_data --app NAME --region sin --size 1 --snapshot-retention 30
    ```
 
 4. **Set the admin password** as a Fly secret: stored encrypted, given to the app as an
@@ -86,19 +87,26 @@ never regenerated.
    fly deploy
    ```
 
-6. **Upload the scraper's data.** Run this from the folder that holds `nrl.db`. The
-   sftp shell doesn't cope well with spaces in Windows paths, so start it from there.
+6. **Upload the scraper's data.** Run this from the folder that holds `nrl.db`, which
+   avoids quoting the space in Windows paths:
    ```powershell
    cd ..\nrl-scraper
-   fly ssh sftp shell --app NAME
+   fly ssh sftp put nrl.db /data/nrl.db --app NAME
+   cd ..\clearyon
    ```
-   At the `»` prompt type `put nrl.db /data/nrl.db`, wait for it to finish, then press
-   Ctrl+D. Then `cd ..\clearyon`.
 
-7. **Load it into the game DB** (`CLEARYON_RAW_DB_PATH` already points at `/data/nrl.db`):
+7. **Load it into the game DB** (`CLEARYON_RAW_DB_PATH` already points at `/data/nrl.db`).
+   A full ingest needs about 350 MB on top of the running game, which is more than the
+   512 MB machine has: it gets killed ("Out of memory" in `fly logs`, exit code 255).
+   So raise the memory for the ingest and lower it again afterwards. Each change restarts
+   the machine, a few seconds offline:
    ```powershell
+   fly scale memory 1024 --app NAME
    fly ssh console -C "clearyon ingest"
+   fly scale memory 512 --app NAME
    ```
+   Everything else (the game, nightly `generate` and `backup`) fits in 512 MB easily: the
+   nightly jobs peak at about 80 MB.
 
 8. **Make puzzles** for today and the next two weeks. This prints the questions and any
    rarest-answer ties to your own terminal only.
@@ -173,7 +181,8 @@ fly ssh console -C "clearyon set-winner QUESTION_ID 'Player Name'"
 ```
 
 A day that already has a puzzle is never regenerated. To replace a future puzzle (one with
-**no guesses**), delete it locally first, then generate again. Never delete a puzzle that has guesses.
+**no guesses**), delete it on the server first (`fly ssh console`, then Python or SQL),
+then generate again. Never delete a puzzle that has guesses.
 
 GitHub pauses scheduled workflows in a public repo after 60 days without commits. It emails
 a warning first. Re-enable Nightly from the Actions tab.
@@ -184,14 +193,16 @@ Re-scrape in `nrl-scraper` as usual, then upload and ingest. Ingest updates play
 place and rebuilds matches, so guesses and puzzles are kept. Back up first anyway:
 ```powershell
 fly ssh console -C "clearyon backup"
+fly ssh console -C "rm /data/nrl.db"
 cd ..\nrl-scraper
-fly ssh sftp shell --app NAME
-```
-At the prompt: `put nrl.db /data/nrl.db`, then Ctrl+D.
-```powershell
+fly ssh sftp put nrl.db /data/nrl.db --app NAME
 cd ..\clearyon
+fly scale memory 1024 --app NAME
 fly ssh console -C "clearyon ingest"
+fly scale memory 512 --app NAME
 ```
+(`sftp put` never overwrites a file, hence the `rm` first. The memory bump is explained
+in first deploy step 7.)
 To add a `player_merges.csv` pair, the README says to re-ingest from a fresh database. In
 production that would lose guesses, so don't. Ingest merges new rows into existing
 players, and a stale duplicate player only matters if questions keep choosing them.
@@ -220,12 +231,12 @@ another backup, so it can be undone:
 fly ssh console -C "clearyon restore /data/backups/clearyon-YYYYMMDDTHHMMSSZ.db"
 ```
 
-**Restore a copy from your PC:** upload it with `fly ssh sftp shell` (`put file.db
-/data/upload.db`), then `clearyon restore /data/upload.db` as above. The game picks up the restored data at once, with no restart.
+**Restore a copy from your PC:** upload it with `fly ssh sftp put file.db
+/data/upload.db --app NAME`, then `clearyon restore /data/upload.db` as above. The game picks up the restored data at once, with no restart.
 
 **Restore a whole volume snapshot** (the volume is lost or broken): list snapshots with
 `fly volumes list` and `fly volumes snapshots list VOLUME_ID`. Then create a new volume
-from one with `fly volumes create clearyon_data --snapshot-id SNAPSHOT_ID --region syd`
+from one with `fly volumes create clearyon_data --snapshot-id SNAPSHOT_ID --region sin`
 and move the machine onto it. Fly's guide on restoring from a snapshot has the current
 steps: https://fly.io/docs/volumes/snapshots/
 

@@ -2,8 +2,8 @@
 # Secrets (CLEARYON_ADMIN_TOKEN) are NOT here: set them with `fly secrets set`.
 # Other settings come from the Dockerfile's ENV lines.
 
-app = "clearyon"           # change to the name you pick with `fly apps create`
-primary_region = "syd"     # Sydney: closest to the players
+app = "clearyon"           # the live app: https://clearyon.fly.dev
+primary_region = "sin"     # Singapore: Fly's closest region to Australia (no Sydney)
 
 [build]
   dockerfile = "Dockerfile"
