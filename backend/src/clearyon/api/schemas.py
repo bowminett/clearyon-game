@@ -88,7 +88,7 @@ class ReviewOut(BaseModel):
     total_points: int
     max_points: int
     players: int  # finished this set, you included
-    beat_percent: int | None  # % of the other players you beat (100 if alone)
+    rank: int | None  # your place today: 1 = top score, equal totals share a rank
     next_puzzle_at: datetime  # when the next set goes live (midnight, Sydney time)
     questions: list[ReviewQuestionOut]
 

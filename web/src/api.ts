@@ -46,8 +46,8 @@ export type Review = {
   max_points: number
   /** Everyone who finished this set, you included. */
   players: number
-  /** % of the other players you scored more than; null = nobody else yet. */
-  beat_percent: number | null
+  /** Your place today: 1 = top score, equal totals share a rank. */
+  rank: number | null
   /** ISO time the next set goes live (midnight, Sydney time). */
   next_puzzle_at: string
   questions: ReviewQuestion[]

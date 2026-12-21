@@ -84,7 +84,7 @@ def puzzle_review(
         total_points=sum(r.band.points for r in reviews),
         max_points=MATCH_WINNER.points * len(reviews),
         players=rank.players,
-        beat_percent=rank.beat_percent,
+        rank=rank.rank,
         next_puzzle_at=service.next_puzzle_at(),
         questions=[
             ReviewQuestionOut(
