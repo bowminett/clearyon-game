@@ -36,6 +36,8 @@ export function AnswerFeedback({ result, isLast, start, onSkip, onRevealed, onNe
 
   useEffect(() => {
     mountedAt.current = performance.now()
+    // On phones the keyboard may have scrolled the page: bring the pitch back into view.
+    window.scrollTo({ top: 0 })
   }, [])
 
   useEffect(() => {
@@ -123,7 +125,16 @@ export function AnswerFeedback({ result, isLast, start, onSkip, onRevealed, onNe
           </p>
           <h2 className="band-label">{band.label}!</h2>
           <p>{detail}</p>
-          <button type="button" className="primary" onClick={onNext} autoFocus>
+          <button
+            type="button"
+            className="primary"
+            onClick={() => {
+              if (isLast) sfx.fullTime()
+              else sfx.next()
+              onNext()
+            }}
+            autoFocus
+          >
             {isLast ? 'Full time: see results' : 'Next tackle'}
           </button>
         </div>
