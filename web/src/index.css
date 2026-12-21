@@ -295,6 +295,17 @@ button:disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 480px) {
   :root { font-size: 20px; }
   .pitch { margin-inline: -12px; }
+  /* Keep the result panel short so the pitch under it stays on screen. */
+  .stage { gap: 12px; }
+  /* min-height: room for the verdict from the start, so the pitch does not shift when it lands */
+  .feedback { padding: 10px 14px; min-height: 362px; }
+  .reveal-metres { font-size: 30px; margin: 6px 0 8px; }
+  .ladder { gap: 3px; margin-bottom: 8px; }
+  .tier { padding: 4px 8px; }
+  .band-emoji { display: none; }
+  .band-label { font-size: 18px !important; margin-top: 4px !important; }
+  .verdict p { margin: 4px 0 0; }
+  .verdict button.primary { margin-top: 10px; }
   header h1 { font-size: 20px; }
   .screen { padding: 14px; }
   .screen h2 { font-size: 12px; }

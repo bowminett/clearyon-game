@@ -146,10 +146,11 @@ export default function App() {
           </span>
         </p>
       </header>
-      {/* The pitch sits under the question, so it stays on screen when the phone keyboard
-          opens. On the intro, while an answer is revealed and on the results it's on top: CSS
-          `order` moves it without remounting, so the run carries on smoothly. */}
-      <div className={`stage ${onIntro || feedback || !current ? 'pitch-first' : ''}`}>
+      {/* During the game the pitch stays in one place, under the question and under the
+          result, so it doesn't jump around and stays in view when the phone keyboard opens.
+          Before kick-off and at full time it's on top. CSS `order` moves it without
+          remounting, so the run carries on smoothly. */}
+      <div className={`stage ${onIntro || (!feedback && !current) ? 'pitch-first' : ''}`}>
         {screen}
         <Pitch
           metres={totalPoints(results)}
