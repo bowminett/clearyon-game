@@ -4,6 +4,8 @@ import { sfx } from '../sound'
 import { questionStartedAt } from '../storage'
 import { QUESTION_SECONDS, useCountdown } from '../timer'
 
+const KEEP_WARM_MS = 8000
+
 type Props = {
   question: Question
   total: number
@@ -72,6 +74,14 @@ export function QuestionScreen({ question, total, sessionId, onAnswered }: Props
     return () => clearTimeout(id)
   }, [startedAt, submit])
 
+  // Keep the connection open while they think, so the answer goes straight through.
+  useEffect(() => {
+    if (done) return
+    api.keepWarm()
+    const id = setInterval(api.keepWarm, KEEP_WARM_MS)
+    return () => clearInterval(id)
+  }, [done])
+
   function rejectSuggestion() {
     setNotice(null)
     input.current?.focus()
@@ -106,7 +116,7 @@ export function QuestionScreen({ question, total, sessionId, onAnswered }: Props
               onClick={() => void submit(notice.name)}
               autoFocus
             >
-              Yes
+              {busy ? '...' : 'Yes'}
             </button>
             <button type="button" className="secondary" onClick={rejectSuggestion}>
               No
@@ -138,7 +148,7 @@ export function QuestionScreen({ question, total, sessionId, onAnswered }: Props
             autoFocus
           />
           <button type="submit" className="primary" disabled={busy || !typed.trim()}>
-            Go
+            {busy ? '...' : 'Go'}
           </button>
         </form>
       )}

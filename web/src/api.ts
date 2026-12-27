@@ -74,6 +74,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const api = {
+  /** Open the connection to the server early, or stop it going idle. Setting up a new one
+   * takes several trips to Singapore, which players would otherwise wait for on Enter. */
+  keepWarm: () => void fetch('/api/health', { cache: 'no-store' }).catch(() => {}),
   todaysPuzzle: () => request<Puzzle>('/puzzles/today'),
   /** name null = the timer ran out. */
   submitGuess: (questionId: number, name: string | null, sessionId: string) =>

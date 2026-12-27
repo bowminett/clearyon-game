@@ -176,6 +176,8 @@ button:disabled { opacity: 0.5; cursor: default; }
   color: var(--ink);
 }
 .answer button.primary { margin-top: 0; }
+/* Same width for "Go" and the "..." shown while an answer is being checked */
+.answer button.primary, .suggestion button.primary { min-width: 84px; }
 .hint { color: var(--yellow); margin: 10px 0 0; }
 .invalid-popup {
   margin: 12px 0 0;
