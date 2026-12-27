@@ -4,10 +4,24 @@ How the live game is hosted, and what to type for every routine job. All command
 PowerShell, run from the repo root unless a step says otherwise. Replace `NAME` with
 your Fly app name (the one in `fly.toml`).
 
+## The live game at a glance
+
+| | |
+|---|---|
+| Site | https://playclearyon.com (also `www.`; `https://clearyon.fly.dev` still works) |
+| Admin page | https://playclearyon.com/#admin |
+| Fly app | `clearyon`, personal org, region `sin` (Singapore) |
+| Domain | `playclearyon.com`, registered at Porkbun, DNS at Porkbun |
+| HTTPS | Let's Encrypt certificates issued by Fly, renewed automatically |
+| Health check | https://playclearyon.com/api/health |
+
+The share text ends with `playclearyon.com` (`SITE` in `web/src/share.ts`). Change it there
+if the domain ever changes.
+
 ## How it fits together
 
 ```
-players ──https──▶ NAME.fly.dev (or your domain) ── Fly.io, Singapore ───────────┐
+players ──https──▶ playclearyon.com / NAME.fly.dev ── Fly.io, Singapore ─────────┐
                    │ one machine running the Docker image from ./Dockerfile      │
                    │   uvicorn + FastAPI   /api/*   (the game API)               │
                    │                       /*       (the built React game)       │
@@ -135,13 +149,25 @@ never regenerated.
 
 12. **Your own domain (optional).** Buy it from any registrar, then:
     ```powershell
-    fly certs add yourdomain.com
-    fly certs add www.yourdomain.com
+    fly certs add yourdomain.com --app NAME
+    fly certs add www.yourdomain.com --app NAME
     ```
-    The output lists the DNS records to create at your registrar: an `A` and an `AAAA`
-    record for the bare domain, and a `CNAME` for `www`. Fly issues the HTTPS certificate
-    once DNS points at it, usually within minutes. Check with `fly certs show yourdomain.com`.
-    `NAME.fly.dev` keeps working too.
+    Each command prints the DNS records to create at your registrar. For Clearyon these
+    are, for both `@` (the bare domain) and `www`:
+
+    | Type | Value |
+    |---|---|
+    | `A` | `66.241.125.38` (the app's shared IPv4) |
+    | `AAAA` | `2a09:8280:1::264:b072:0` (the app's own IPv6) |
+
+    Delete any "parking" or URL-forwarding records the registrar added on `@` or `www`.
+    On Cloudflare, set the records to "DNS only" (grey cloud), or Fly can't issue the
+    certificate. Fly issues it within minutes of DNS pointing at it. Check with:
+    ```powershell
+    fly certs check yourdomain.com --app NAME
+    ```
+    `NAME.fly.dev` keeps working too. If your own PC says the domain doesn't exist after
+    others can reach it, Windows is remembering an older answer: run `ipconfig /flushdns`.
 
 ## Redeploying (everyday)
 
