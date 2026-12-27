@@ -1,9 +1,9 @@
-"""Tier review: see every valid answer the algorithm sorted, and move players by hand.
+"""The #admin page: sort answers into tiers, move questions between days, see player stats.
 
 Off unless CLEARYON_ADMIN_TOKEN is set. Every request must send it in X-Admin-Token.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from secrets import compare_digest
 from typing import Annotated
 
@@ -16,11 +16,15 @@ from clearyon.api.schemas import (
     AdminQuestionOut,
     BoardDayOut,
     BoardQuestionOut,
+    DayStatsOut,
+    PickOut,
+    QuestionStatsOut,
+    StatsOut,
     SwapIn,
     TierIn,
 )
 from clearyon.config import Settings, get_settings
-from clearyon.game import schedule, service
+from clearyon.game import schedule, service, stats
 from clearyon.game.templates import TEMPLATES
 from clearyon.models import Player, PuzzleQuestion
 
@@ -132,4 +136,52 @@ def swap(body: SwapIn, session: DbSession) -> list[BoardDayOut]:
     dates = sorted({a.puzzle.puzzle_date, b.puzzle.puzzle_date})
     return [
         d for d in _board(session, dates[0], (dates[-1] - dates[0]).days + 1) if d.date in dates
+    ]
+
+
+# --- Stats: who's playing, and how the questions went ------------------------------
+
+
+@router.get("/stats")
+def player_stats(session: DbSession, days: Annotated[int, Query(ge=1, le=366)] = 30) -> StatsOut:
+    """The last `days` days, today included."""
+    last = service.today()
+    found = stats.overview(session, last - timedelta(days=days - 1), last)
+    return StatsOut(
+        days=[
+            DayStatsOut(
+                date=d.day,
+                players=d.players,
+                new=d.new,
+                finished=d.finished,
+                avg_points=None if d.avg_points is None else round(d.avg_points),
+            )
+            for d in found.days
+        ],
+        players=found.players,
+        could_return=found.could_return,
+        came_back=found.came_back,
+    )
+
+
+@router.get("/stats/{puzzle_date}")
+def day_question_stats(puzzle_date: date, session: DbSession) -> list[QuestionStatsOut]:
+    puzzle = service.get_puzzle(session, puzzle_date)
+    if puzzle is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No puzzle generated for that date")
+    found = stats.question_stats(session, puzzle)
+    return [
+        QuestionStatsOut(
+            id=q.id,
+            position=q.position,
+            prompt=q.prompt,
+            answered=(s := found[q.id]).answered,
+            timed_out=s.timed_out,
+            avg_points=None if s.avg_points is None else round(s.avg_points),
+            most_picked=[
+                PickOut(player=_player_out(p), percent=pct)
+                for p, pct in service.most_picked(session, q)
+            ],
+        )
+        for q in puzzle.questions
     ]

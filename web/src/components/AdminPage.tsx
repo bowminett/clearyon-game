@@ -1,6 +1,7 @@
-// Admin (open http://localhost:5173/#admin), two tabs. Daily view: one day in full, where
+// Admin (open http://localhost:5173/#admin), three tabs. Daily view: one day in full, where
 // the algorithm sorts every valid answer into a band and you can drag players between
 // bands. Questions: a week of upcoming days, where you drag questions between days.
+// Stats: who's playing (StatsPanel.tsx).
 // Band moves only affect guesses made after them.
 import { useCallback, useEffect, useState } from 'react'
 import {
@@ -13,6 +14,7 @@ import {
   type BoardDay,
 } from '../api'
 import { formatDate } from '../dates'
+import StatsPanel from './StatsPanel'
 
 // Rarest first, the same order the game ranks them.
 const TIERS: { key: BandKey; label: string }[] = [
@@ -45,7 +47,7 @@ export default function AdminPage() {
   const [find, setFind] = useState('')
   // Bumped after a swap that touches the day shown below, to load it again.
   const [reload, setReload] = useState(0)
-  const [tab, setTab] = useState<'day' | 'questions'>('day')
+  const [tab, setTab] = useState<'day' | 'questions' | 'stats'>('day')
 
   useEffect(() => {
     if (needsLogin) return
@@ -117,10 +119,15 @@ export default function AdminPage() {
           >
             Questions
           </button>
+          <button role="tab" aria-selected={tab === 'stats'} onClick={() => setTab('stats')}>
+            Stats
+          </button>
         </div>
       </header>
       {error && <p className="error">{error}</p>}
-      {tab === 'questions' ? (
+      {tab === 'stats' ? (
+        <StatsPanel token={token} onError={setError} />
+      ) : tab === 'questions' ? (
         <WeekBoard
           token={token}
           selected={date}

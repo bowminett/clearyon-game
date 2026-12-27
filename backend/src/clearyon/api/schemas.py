@@ -135,6 +135,31 @@ class BoardDayOut(BaseModel):
     questions: list[BoardQuestionOut]
 
 
+class DayStatsOut(BaseModel):
+    date: date
+    players: int  # answered at least one question
+    new: int  # of those, playing their first ever set
+    finished: int
+    avg_points: int | None  # finishers only
+
+
+class StatsOut(BaseModel):
+    days: list[DayStatsOut]  # oldest first; the last one is today, still being played
+    players: int  # different browsers over the whole range
+    could_return: int  # first played in the range, before today
+    came_back: int  # of those, played another day since
+
+
+class QuestionStatsOut(BaseModel):
+    id: int
+    position: int
+    prompt: str
+    answered: int
+    timed_out: int
+    avg_points: int | None
+    most_picked: list[PickOut]
+
+
 class SwapIn(BaseModel):
     question_a: int
     question_b: int
