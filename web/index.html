@@ -2,12 +2,46 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Clearyon: daily NRL rarity game</title>
+    <title>Clearyon: the daily NRL rarity game</title>
+    <meta
+      name="description"
+      content="Name the rarest NRL player who fits. Six questions a day, 25 seconds each: the more obscure your answer, the further you run. Free, unofficial and no sign-up."
+    />
+    <!-- www and clearyon.fly.dev show the same page; this is the one to list in searches. -->
+    <link rel="canonical" href="https://playclearyon.com/" />
+
+    <!-- Icons and share.png are drawn by scripts/make-images.ts. -->
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#1a1c2c" />
+
+    <!-- The preview shown when someone shares a link. Image addresses must be complete. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Clearyon" />
+    <meta property="og:url" content="https://playclearyon.com/" />
+    <meta property="og:title" content="Clearyon: the daily NRL rarity game" />
+    <meta
+      property="og:description"
+      content="Name the rarest NRL player who fits. Six questions a day, 25 seconds each."
+    />
+    <meta property="og:image" content="https://playclearyon.com/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Clearyon: name the rarest NRL player. A pixel-art player runs with the ball, chased by two defenders."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>Clearyon</h1>
+      <p>The daily NRL rarity game. It needs JavaScript turned on to play.</p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
