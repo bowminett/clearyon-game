@@ -272,8 +272,10 @@ steps: https://fly.io/docs/volumes/snapshots/
   if `/api/health` stops answering.
 - **Errors:** `fly logs` streams the server's output live, including Python tracebacks.
   The Fly dashboard's Monitoring tab shows the same logs and CPU and memory graphs.
-- **How many people play:** counted from the game's own guesses, so there are no tracking
-  scripts and no cookie banner:
+- **How many people play:** open the admin page's **Stats** tab for players per day, how
+  many come back or finish, and how each question went. It's all counted from the game's
+  own guesses, so there are no tracking scripts and no cookie banner. For just the daily
+  counts in a terminal:
   ```powershell
   fly ssh console -C "clearyon stats --days 14"
   ```

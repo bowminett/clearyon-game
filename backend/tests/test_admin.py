@@ -164,3 +164,68 @@ def test_live_and_played_days_are_locked(admin: TestClient, seeded: Session):
     swap = {"question_a": tomorrow.questions[0].id, "question_b": later.questions[3].id}
     res = admin.post("/api/admin/questions/swap", json=swap)
     assert res.status_code == 409 and "already played" in res.json()["detail"]
+
+
+# --- Stats ---------------------------------------------------------------------------
+
+
+def _play(seeded: Session, day: DailyPuzzle, who: str, answers: int, points: int = 10) -> None:
+    """Answer the first `answers` questions; points 0 = ran out of time."""
+    for q in day.questions[:answers]:
+        player_id = next(iter(service.answer_scores(seeded, q))) if points else None
+        seeded.add(Guess(question_id=q.id, session_id=who, player_id=player_id, score=0,
+                         is_correct=bool(points), band="hit_up", points=points))  # fmt: skip
+    seeded.commit()
+
+
+def test_stats_need_the_password(seeded: Session, puzzle: DailyPuzzle):
+    client = _client(seeded, TOKEN)
+    assert client.get("/api/admin/stats").status_code == 401
+    assert client.get(f"/api/admin/stats/{puzzle.puzzle_date}").status_code == 401
+
+
+def test_stats_with_no_games_yet(admin: TestClient, puzzle: DailyPuzzle):
+    body = admin.get("/api/admin/stats").json()
+    assert body == {"days": [], "players": 0, "could_return": 0, "came_back": 0}
+    questions = admin.get(f"/api/admin/stats/{puzzle.puzzle_date}").json()
+    assert [(q["answered"], q["avg_points"], q["most_picked"]) for q in questions] == [
+        (0, None, [])
+    ] * 6
+
+
+def test_stats_count_new_returning_and_finished(admin: TestClient, seeded: Session):
+    three_ago, _, yesterday, today = _days_ahead(seeded, -3, -2, -1, 0)
+    _play(seeded, three_ago, "regular", 6, points=30)
+    _play(seeded, three_ago, "one-off", 2)
+    _play(seeded, yesterday, "regular", 6, points=10)
+    _play(seeded, today, "regular", 3)
+    _play(seeded, today, "brand-new", 6, points=60)
+
+    body = admin.get("/api/admin/stats").json()
+    rows = [(d["players"], d["new"], d["finished"], d["avg_points"]) for d in body["days"]]
+    # Starts at the first game ever, keeps the quiet day, averages finishers only.
+    assert rows == [(2, 2, 1, 180), (0, 0, 0, None), (1, 0, 1, 60), (2, 1, 1, 360)]
+    assert body["days"][-1]["date"] == str(service.today())
+    # "brand-new" only started today, so can't have come back yet.
+    assert (body["players"], body["could_return"], body["came_back"]) == (3, 2, 1)
+
+    # A shorter range still knows "regular" isn't new.
+    week = admin.get("/api/admin/stats", params={"days": 2}).json()
+    assert [(d["players"], d["new"]) for d in week["days"]] == [(1, 0), (2, 1)]
+    assert (week["players"], week["could_return"], week["came_back"]) == (2, 0, 0)
+
+
+def test_question_stats_show_drop_off_and_popular_answers(
+    admin: TestClient, seeded: Session, puzzle: DailyPuzzle
+):
+    _play(seeded, puzzle, "a", 6, points=30)
+    _play(seeded, puzzle, "b", 1, points=0)
+    body = admin.get(f"/api/admin/stats/{puzzle.puzzle_date}").json()
+    assert [q["position"] for q in body] == [1, 2, 3, 4, 5, 6]
+    assert [(q["answered"], q["timed_out"], q["avg_points"]) for q in body[:2]] == [
+        (2, 1, 15),
+        (1, 0, 30),
+    ]
+    assert [p["percent"] for p in body[0]["most_picked"]] == [100]
+    far_off = service.today() + timedelta(days=300)
+    assert admin.get(f"/api/admin/stats/{far_off}").status_code == 404

@@ -124,6 +124,34 @@ export type BoardDay = {
   questions: { id: number; position: number; prompt: string; family: string }[]
 }
 
+/** One day on the Stats tab. avg_points counts finishers only. */
+export type DayStats = {
+  date: string
+  players: number
+  /** Playing their first ever set; the rest are returning. */
+  new: number
+  finished: number
+  avg_points: number | null
+}
+export type PlayerStats = {
+  /** Oldest first; the last one is today, still being played. */
+  days: DayStats[]
+  players: number
+  /** First played in the range, before today... */
+  could_return: number
+  /** ...and played another day since. */
+  came_back: number
+}
+export type QuestionStats = {
+  id: number
+  position: number
+  prompt: string
+  answered: number
+  timed_out: number
+  avg_points: number | null
+  most_picked: { player: Player; percent: number }[]
+}
+
 const adminHeaders = (token: string) => ({ 'X-Admin-Token': token })
 
 export const adminApi = {
@@ -133,6 +161,10 @@ export const adminApi = {
     request<BoardDay[]>(`/admin/board?start=${start}&days=${days}`, {
       headers: adminHeaders(token),
     }),
+  stats: (days: number, token: string) =>
+    request<PlayerStats>(`/admin/stats?days=${days}`, { headers: adminHeaders(token) }),
+  questionStats: (date: string, token: string) =>
+    request<QuestionStats[]>(`/admin/stats/${date}`, { headers: adminHeaders(token) }),
   /** Swap two questions' places (between days, or within one). Returns both days. */
   swap: (questionA: number, questionB: number, token: string) =>
     request<BoardDay[]>('/admin/questions/swap', {

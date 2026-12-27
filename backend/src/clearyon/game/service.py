@@ -246,22 +246,26 @@ def _review_question(session: Session, question: PuzzleQuestion, guess: Guess) -
     scores = tiers.scores
     best = sorted(scores, key=lambda pid: (-tiers.band(pid).points, -scores[pid]))[:3]
 
-    picks = Counter(
-        session.scalars(
-            select(Guess.player_id).where(Guess.question_id == question.id, Guess.is_correct)
-        )
-    )
-    total = sum(picks.values())
-    top_picks = [(pid, n) for pid, n in picks.most_common(3) if pid is not None]
-
     return QuestionReview(
         question=question,
         your_answer=session.get(Player, guess.player_id) if guess.player_id else None,
         band=BANDS[guess.band],
         valid_answer_count=len(scores),
         rarest=[(_player(session, pid), tiers.band(pid)) for pid in best],
-        most_picked=[(_player(session, pid), round(100 * n / total)) for pid, n in top_picks],
+        most_picked=most_picked(session, question),
     )
+
+
+def most_picked(session: Session, question: PuzzleQuestion) -> list[tuple[Player, int]]:
+    """The three most common answers, each with its % of the correct guesses."""
+    picks = Counter(
+        session.scalars(
+            select(Guess.player_id).where(Guess.question_id == question.id, Guess.is_correct)
+        )
+    )
+    total = sum(picks.values())
+    top = [(pid, n) for pid, n in picks.most_common(3) if pid is not None]
+    return [(_player(session, pid), round(100 * n / total)) for pid, n in top]
 
 
 def _player(session: Session, player_id: int) -> Player:

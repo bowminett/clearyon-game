@@ -408,7 +408,54 @@ main.admin { max-width: 1100px; }
   font-family: var(--pixel); font-size: 10px; padding: 8px 12px; cursor: pointer;
   background: var(--ink); color: var(--muted); border: 3px solid var(--grey);
 }
-.admin-tabs button[aria-selected='true'] { background: var(--orange); color: var(--ink); border-color: var(--ink); }
+.admin-tabs button[aria-selected='true'], .admin-tabs button[aria-pressed='true'] { background: var(--orange); color: var(--ink); border-color: var(--ink); }
+
+/* Stats tab */
+.stats { margin-top: 12px; }
+.stats.busy { opacity: 0.6; }
+.stats h2 { font-family: var(--pixel); font-size: 12px; margin: 0 0 6px; line-height: 1.6; }
+.stats section { margin-bottom: 18px; }
+.stats section > p { margin: 0 0 10px; }
+.stat-tiles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 12px 0;
+}
+.stat-tile { background: var(--panel); border: 3px solid var(--grey); padding: 10px 12px; }
+.stat-tile dd { margin: 0; line-height: 1.1; }
+.stat-tile .stat-value { font-size: 44px; }
+.stats .key { display: inline-block; width: 12px; height: 12px; }
+.stats .key.returning { margin-left: 10px; }
+/* A little deeper than --orange and --blue, which glare as solid bars. */
+.stats .new { background: #d9731a; }
+.stats .returning { background: #2f8ad8; }
+.chart { position: relative; height: 180px; margin: 14px 8px 30px 40px; }
+.chart-tick { position: absolute; left: 0; right: 0; border-top: 1px solid var(--grey); opacity: 0.6; }
+.chart-tick span { position: absolute; right: 100%; margin-right: 8px; transform: translateY(-50%); font-size: 18px; }
+.chart-days { position: absolute; inset: 0; display: flex; }
+.chart-day {
+  position: relative; flex: 1 1 0; min-width: 0; display: flex; flex-direction: column;
+  justify-content: flex-end; align-items: center;
+}
+.chart-day:hover, .chart-day:focus-visible { background: rgb(255 255 255 / 0.08); outline: none; }
+.chart .bar { width: 70%; max-width: 24px; }
+.chart .bar.new + .bar.returning { border-top: 2px solid var(--panel); }
+.chart-date { position: absolute; top: 100%; margin-top: 4px; font-size: 18px; color: var(--muted); }
+.chart-tip {
+  position: absolute; top: 0; margin-left: 18px; padding: 6px 10px; white-space: nowrap;
+  background: var(--ink); border: 2px solid var(--grey); pointer-events: none;
+}
+.chart-tip.left { transform: translateX(-100%); margin-left: -18px; }
+.chart-tip .key.returning { margin-left: 0; }
+.stats-scroll { overflow-x: auto; }
+.stats-scroll.capped { max-height: 330px; } /* so the questions below stay in view */
+.stats-table { width: 100%; border-collapse: collapse; font-size: 20px; }
+.stats-table th, .stats-table td {
+  padding: 4px 10px; text-align: right; font-weight: normal; border-bottom: 1px solid var(--grey);
+  font-variant-numeric: tabular-nums;
+}
+.stats-table thead th { position: sticky; top: 0; background: var(--panel); color: var(--muted); white-space: nowrap; }
+.stats-table th:first-child, .stats-table .picks, .stats-table thead th:last-child:nth-child(5) { text-align: left; }
+.stats-table .link { margin: 0; padding: 0; }
+.stats-table tr.selected { background: var(--navy); }
 
 /* Dragging: players between bands, questions between days */
 .chip[draggable='true'] { cursor: grab; }
