@@ -118,7 +118,12 @@ class Appearance(Base):
     """One row per player per match they took the field in."""
 
     __tablename__ = "appearances"
-    __table_args__ = (UniqueConstraint("match_id", "player_id"),)
+    __table_args__ = (
+        UniqueConstraint("match_id", "player_id"),
+        # Marking a guess looks up one club's games (often in one position). Without this
+        # SQLite reads all 115k+ rows each time.
+        Index("ix_appearances_club_position", "club_id", "position"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     match_id: Mapped[int] = mapped_column(ForeignKey("matches.id"), index=True)
