@@ -15,9 +15,9 @@ describe('buildShareText', () => {
   const questions = [1, 2, 3].map((id) => ({ id, position: id, prompt: `Q${id}` }))
   const results = { 1: result('match_winner', 100), 2: result('time_up', 0) }
 
-  it('summarises bands without revealing answers', () => {
+  it('summarises bands without revealing answers, then links the site', () => {
     const text = buildShareText('2026-12-13', questions, results)
-    expect(text).toBe('Clearyon 13/12 100m\n🏆⬛⬜')
+    expect(text).toBe('Clearyon 13/12 100m\n🏆⬛⬜\nplayclearyon.com')
     expect(text).not.toContain('Secret Name')
   })
 

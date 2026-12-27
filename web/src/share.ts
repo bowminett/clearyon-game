@@ -12,6 +12,10 @@ const BAND_EMOJI: Record<BandKey, string> = {
   time_up: '⬛',
 }
 
+// The live site. Most chat apps turn a bare domain into a link, so a shared score
+// brings people straight to the game.
+export const SITE = 'playclearyon.com'
+
 export function bandEmoji(key: BandKey | undefined): string {
   return key ? BAND_EMOJI[key] : '⬜'
 }
@@ -22,5 +26,5 @@ export function totalPoints(results: Results): number {
 
 export function buildShareText(date: string, questions: Question[], results: Results): string {
   const squares = questions.map((q) => bandEmoji(results[q.id]?.band.key)).join('')
-  return `Clearyon ${formatShortDate(date)} ${totalPoints(results)}m\n${squares}`
+  return `Clearyon ${formatShortDate(date)} ${totalPoints(results)}m\n${squares}\n${SITE}`
 }
