@@ -121,6 +121,25 @@ class AdminPuzzleOut(BaseModel):
     questions: list[AdminQuestionOut]
 
 
+class BoardQuestionOut(BaseModel):
+    id: int
+    position: int
+    prompt: str
+    family: str  # question family (Scoring, Finals...): a day should have one of each
+
+
+class BoardDayOut(BaseModel):
+    date: date
+    locked: str | None  # why the day can't change ("already live"...), None = it can
+    warnings: list[str]  # e.g. two questions about one club
+    questions: list[BoardQuestionOut]
+
+
+class SwapIn(BaseModel):
+    question_a: int
+    question_b: int
+
+
 class TierIn(BaseModel):
     player_id: int
     band: str | None  # None = back to the algorithm's call

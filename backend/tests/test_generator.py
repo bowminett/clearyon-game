@@ -63,3 +63,28 @@ def test_one_question_per_family(seeded: Session, monkeypatch: pytest.MonkeyPatc
         puzzle = generator.generate_puzzle(seeded, date(2026, 3, day), min_answers=3)
         families = [generator.TEMPLATES[q.template_key].family for q in puzzle.questions]
         assert sorted(families) == sorted(FAMILIES)
+
+
+@dataclass
+class _FakeClub(_Fake):
+    """A question about one of a handful of clubs."""
+
+    def sample_params(self, rng, session):
+        return {"club_id": rng.randrange(8), "n": rng.random()}
+
+
+def test_one_question_per_club(seeded: Session, monkeypatch: pytest.MonkeyPatch):
+    fakes = [_FakeClub(f"{family}{i}", family) for family in FAMILIES for i in range(3)]
+    monkeypatch.setattr(generator, "TEMPLATES", {f.key: f for f in fakes})
+    answers = Answers(career={1: 1, 2: 10, 3: 100}, relevant=None, fame={})
+    monkeypatch.setattr(generator, "answer_games", lambda *_: answers)
+    for day in range(1, 15):
+        puzzle = generator.generate_puzzle(seeded, date(2026, 3, day), min_answers=3)
+        clubs = [q.params["club_id"] for q in puzzle.questions]
+        assert len(clubs) == len(set(clubs)) == 6
+
+
+def test_clubs_in_a_question():
+    assert generator.clubs_in({"club_a_id": 1, "club_b_id": 2, "club_a": "A"}) == {1, 2}
+    assert generator.clubs_in({"club_id": 3, "season": 2020}) == {3}
+    assert generator.clubs_in({"tries": 20}) == set()
