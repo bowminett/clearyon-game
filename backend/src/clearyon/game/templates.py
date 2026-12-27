@@ -59,7 +59,7 @@ def _recent_grand_finals(session: Session) -> list[tuple[int, int, int | None]]:
 # Question families: a daily set takes at most one question from each, so a day never
 # has, say, three different "scored a try..." questions. Keys are shown in the admin page.
 CLUB_CAREERS = "Club careers"  # which clubs, how many clubs
-CLUB_GAMES = "Club games"  # games for a club, or in one season
+CLUB_GAMES = "Club games"  # games for a club (N+ games, one-club players), or in one season
 SCORING = "Scoring"  # tries and field goals
 FINALS = "Finals"
 POSITIONS = "Positions"
@@ -555,7 +555,7 @@ class ClubCount:
 
 class OneClubPlayer:
     key: ClassVar[str] = "one_club_player"
-    family: ClassVar[str] = CLUB_CAREERS
+    family: ClassVar[str] = CLUB_GAMES
     min_answers: ClassVar[int | None] = None
     spread_ratio: ClassVar[float] = 1.5
     context_unit: ClassVar[str] = "games"

@@ -7,12 +7,20 @@ from datetime import date
 from secrets import compare_digest
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 
 from clearyon.api.routes import DbSession, _band_out, _player_out
-from clearyon.api.schemas import AdminAnswerOut, AdminPuzzleOut, AdminQuestionOut, TierIn
+from clearyon.api.schemas import (
+    AdminAnswerOut,
+    AdminPuzzleOut,
+    AdminQuestionOut,
+    BoardDayOut,
+    BoardQuestionOut,
+    SwapIn,
+    TierIn,
+)
 from clearyon.config import Settings, get_settings
-from clearyon.game import service
+from clearyon.game import schedule, service
 from clearyon.game.templates import TEMPLATES
 from clearyon.models import Player, PuzzleQuestion
 
@@ -78,3 +86,50 @@ def set_tier(question_id: int, body: TierIn, session: DbSession) -> AdminQuestio
     except ValueError as err:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from None
     return _question_out(session, question)
+
+
+# --- Week board: move questions between upcoming days -------------------------------
+
+
+def _board(session: DbSession, start: date, count: int) -> list[BoardDayOut]:
+    return [
+        BoardDayOut(
+            date=day.puzzle.puzzle_date,
+            locked=day.locked,
+            warnings=day.warnings,
+            questions=[
+                BoardQuestionOut(
+                    id=q.id,
+                    position=q.position,
+                    prompt=q.prompt,
+                    family=TEMPLATES[q.template_key].family,
+                )
+                for q in day.puzzle.questions
+            ],
+        )
+        for day in schedule.days(session, start, count, service.today())
+    ]
+
+
+@router.get("/board")
+def board(
+    session: DbSession, start: date, days: Annotated[int, Query(ge=1, le=31)] = 7
+) -> list[BoardDayOut]:
+    return _board(session, start, days)
+
+
+@router.post("/questions/swap")
+def swap(body: SwapIn, session: DbSession) -> list[BoardDayOut]:
+    """Swap two questions between days (or within a day). Returns both days as they are now."""
+    a = session.get(PuzzleQuestion, body.question_a)
+    b = session.get(PuzzleQuestion, body.question_b)
+    if a is None or b is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
+    try:
+        schedule.swap_questions(session, a, b, service.today())
+    except schedule.LockedDayError as err:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(err)) from None
+    dates = sorted({a.puzzle.puzzle_date, b.puzzle.puzzle_date})
+    return [
+        d for d in _board(session, dates[0], (dates[-1] - dates[0]).days + 1) if d.date in dates
+    ]

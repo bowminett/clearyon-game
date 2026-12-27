@@ -1,6 +1,7 @@
-// Tier review (open http://localhost:5173/#admin). The algorithm sorts every valid
-// answer into a band; this page shows them so you can check each question and move
-// players up or down by hand. Moves only affect guesses made after them.
+// Admin (open http://localhost:5173/#admin), two tabs. Daily view: one day in full, where
+// the algorithm sorts every valid answer into a band and you can drag players between
+// bands. Questions: a week of upcoming days, where you drag questions between days.
+// Band moves only affect guesses made after them.
 import { useCallback, useEffect, useState } from 'react'
 import {
   adminApi,
@@ -9,6 +10,7 @@ import {
   type AdminPuzzle,
   type AdminQuestion,
   type BandKey,
+  type BoardDay,
 } from '../api'
 import { formatDate } from '../dates'
 
@@ -22,6 +24,7 @@ const TIERS: { key: BandKey; label: string }[] = [
 ]
 const TOKEN_KEY = 'clearyon:admin-token'
 const COLLAPSE_OVER = 24 // long tiers (usually hit-ups) start folded
+const BOARD_DAYS = 7
 
 function isoDay(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -40,6 +43,9 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null)
   const [needsLogin, setNeedsLogin] = useState(!token)
   const [find, setFind] = useState('')
+  // Bumped after a swap that touches the day shown below, to load it again.
+  const [reload, setReload] = useState(0)
+  const [tab, setTab] = useState<'day' | 'questions'>('day')
 
   useEffect(() => {
     if (needsLogin) return
@@ -60,7 +66,7 @@ export default function AdminPage() {
     return () => {
       cancelled = true
     }
-  }, [date, token, needsLogin])
+  }, [date, token, needsLogin, reload])
 
   const replaceQuestion = useCallback((q: AdminQuestion) => {
     setPuzzle((p) => p && { ...p, questions: p.questions.map((x) => (x.id === q.id ? q : x)) })
@@ -99,44 +105,73 @@ export default function AdminPage() {
   return (
     <main className="admin">
       <header className="admin-bar">
-        <h1>Tier review</h1>
-        <div className="admin-date">
-          <button className="secondary" onClick={() => setDate((d) => shiftDay(d, -1))}>
-            ◀
+        <h1>Admin</h1>
+        <div className="admin-tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'day'} onClick={() => setTab('day')}>
+            Daily view
           </button>
-          <input
-            type="date"
-            value={date}
-            onChange={(e) => e.target.value && setDate(e.target.value)}
-            aria-label="Puzzle date"
-          />
-          <button className="secondary" onClick={() => setDate((d) => shiftDay(d, 1))}>
-            ▶
+          <button
+            role="tab"
+            aria-selected={tab === 'questions'}
+            onClick={() => setTab('questions')}
+          >
+            Questions
           </button>
         </div>
-        <input
-          className="admin-find"
-          placeholder="Find a player…"
-          value={find}
-          onChange={(e) => setFind(e.target.value)}
-        />
       </header>
-      <p className="muted">
-        ▲ ▼ move a player one tier; ↺ hands them back to the algorithm. Dashed = set by you.
-        Moves only affect guesses made after them.
-      </p>
       {error && <p className="error">{error}</p>}
-      {puzzle && <h2 className="admin-day">{formatDate(puzzle.date)}</h2>}
-      {puzzle?.questions.map((q) => (
-        <QuestionTiers
-          key={q.id}
-          question={q}
+      {tab === 'questions' ? (
+        <WeekBoard
           token={token}
-          find={find.trim().toLowerCase()}
-          onChange={replaceQuestion}
+          selected={date}
+          onSelect={(d) => {
+            setDate(d)
+            setTab('day')
+          }}
+          onSwapped={(dates) => dates.includes(date) && setReload((n) => n + 1)}
           onError={setError}
         />
-      ))}
+      ) : (
+        <>
+          <div className="admin-bar">
+            <div className="admin-date">
+              <button className="secondary" onClick={() => setDate((d) => shiftDay(d, -1))}>
+                ◀
+              </button>
+              <input
+                type="date"
+                value={date}
+                onChange={(e) => e.target.value && setDate(e.target.value)}
+                aria-label="Puzzle date"
+              />
+              <button className="secondary" onClick={() => setDate((d) => shiftDay(d, 1))}>
+                ▶
+              </button>
+            </div>
+            <input
+              className="admin-find"
+              placeholder="Find a player…"
+              value={find}
+              onChange={(e) => setFind(e.target.value)}
+            />
+          </div>
+          <p className="muted">
+            Drag a player to another band (or ▲ ▼ one band); ↺ hands them back to the
+            algorithm. Dashed = set by you. Moves only affect guesses made after them.
+          </p>
+          {puzzle && <h2 className="admin-day">{formatDate(puzzle.date)}</h2>}
+          {puzzle?.questions.map((q) => (
+            <QuestionTiers
+              key={q.id}
+              question={q}
+              token={token}
+              find={find.trim().toLowerCase()}
+              onChange={replaceQuestion}
+              onError={setError}
+            />
+          ))}
+        </>
+      )}
     </main>
   )
 }
@@ -156,6 +191,9 @@ function QuestionTiers({
 }) {
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState<Record<string, boolean>>({})
+  // The player being dragged, and the band it's over (highlighted as the drop target).
+  const [dragging, setDragging] = useState<AdminAnswer | null>(null)
+  const [over, setOver] = useState<BandKey | null>(null)
   const handSet = question.answers.filter((a) => a.set_by_hand).length
 
   async function move(answer: AdminAnswer, band: BandKey | null) {
@@ -183,7 +221,21 @@ function QuestionTiers({
         const folded = answers.length > COLLAPSE_OVER && !open[tier.key]
         const shown = folded ? answers.slice(0, COLLAPSE_OVER) : answers
         return (
-          <div key={tier.key} className={`admin-tier t-${tier.key}`}>
+          <div
+            key={tier.key}
+            className={`admin-tier t-${tier.key} ${over === tier.key ? 'drop-here' : ''}`}
+            onDragOver={(e) => {
+              if (!dragging || dragging.band.key === tier.key) return
+              e.preventDefault() // allow the drop
+              setOver(tier.key)
+            }}
+            onDragLeave={() => setOver((o) => (o === tier.key ? null : o))}
+            onDrop={(e) => {
+              e.preventDefault()
+              setOver(null)
+              if (dragging && dragging.band.key !== tier.key) void move(dragging, tier.key)
+            }}
+          >
             <div className="admin-tier-label">
               {tier.label} <span className="muted">({answers.length})</span>
             </div>
@@ -191,8 +243,19 @@ function QuestionTiers({
               {shown.map((a) => (
                 <li
                   key={a.player.id}
+                  draggable={!busy}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', a.player.name)
+                    setDragging(a)
+                  }}
+                  onDragEnd={() => {
+                    setDragging(null)
+                    setOver(null)
+                  }}
                   className={[
                     'chip',
+                    dragging?.player.id === a.player.id ? 'dragging' : '',
                     a.set_by_hand ? 'by-hand' : '',
                     find && a.player.name.toLowerCase().includes(find) ? 'found' : '',
                   ].join(' ')}
@@ -247,6 +310,131 @@ function QuestionTiers({
           </div>
         )
       })}
+    </section>
+  )
+}
+
+/**
+ * A week of upcoming days side by side. Drag a question onto another question to swap
+ * them, between days or within one. Days that are live or already played are locked.
+ */
+function WeekBoard({
+  token,
+  selected,
+  onSelect,
+  onSwapped,
+  onError,
+}: {
+  token: string
+  selected: string
+  onSelect: (date: string) => void
+  onSwapped: (dates: string[]) => void
+  onError: (msg: string) => void
+}) {
+  const [start, setStart] = useState(() => shiftDay(isoDay(new Date()), 1))
+  const [days, setDays] = useState<BoardDay[] | null>(null)
+  const [dragId, setDragId] = useState<number | null>(null)
+  const [overId, setOverId] = useState<number | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    adminApi.board(start, BOARD_DAYS, token).then(
+      (d) => !cancelled && setDays(d),
+      (err: unknown) => !cancelled && onError(err instanceof Error ? err.message : 'Board failed'),
+    )
+    return () => {
+      cancelled = true
+    }
+  }, [start, token, onError])
+
+  async function swap(a: number, b: number) {
+    if (a === b) return
+    setBusy(true)
+    try {
+      const changed = await adminApi.swap(a, b, token)
+      setDays((ds) => ds && ds.map((d) => changed.find((c) => c.date === d.date) ?? d))
+      onSwapped(changed.map((c) => c.date))
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Swap failed')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="board">
+      <div className="board-bar">
+        <h2>Upcoming days</h2>
+        <button className="secondary" onClick={() => setStart((d) => shiftDay(d, -BOARD_DAYS))}>
+          ◀ week
+        </button>
+        <button className="secondary" onClick={() => setStart((d) => shiftDay(d, BOARD_DAYS))}>
+          week ▶
+        </button>
+        <span className="muted">
+          Drag a question onto another to swap them. Click a date to see its answers.
+        </span>
+      </div>
+      {days?.length === 0 && <p className="muted">No puzzles generated for these days.</p>}
+      <div className={`board-days ${busy ? 'busy' : ''}`}>
+        {days?.map((day) => (
+          <div
+            key={day.date}
+            className={[
+              'board-day',
+              day.locked ? 'locked' : '',
+              day.date === selected ? 'selected' : '',
+            ].join(' ')}
+          >
+            <button className="board-date" onClick={() => onSelect(day.date)}>
+              {formatDate(day.date)}
+            </button>
+            {day.locked && <p className="board-lock">🔒 {day.locked}</p>}
+            {day.warnings.map((w) => (
+              <p key={w} className="board-warning">
+                ⚠ {w}
+              </p>
+            ))}
+            <ol>
+              {day.questions.map((q) => (
+                <li
+                  key={q.id}
+                  className={[
+                    'board-q',
+                    dragId === q.id ? 'dragging' : '',
+                    overId === q.id ? 'drop-here' : '',
+                  ].join(' ')}
+                  draggable={!day.locked && !busy}
+                  onDragStart={(e) => {
+                    e.dataTransfer.effectAllowed = 'move'
+                    e.dataTransfer.setData('text/plain', q.prompt)
+                    setDragId(q.id)
+                  }}
+                  onDragEnd={() => {
+                    setDragId(null)
+                    setOverId(null)
+                  }}
+                  onDragOver={(e) => {
+                    if (day.locked || dragId === null || dragId === q.id) return
+                    e.preventDefault()
+                    setOverId(q.id)
+                  }}
+                  onDragLeave={() => setOverId((o) => (o === q.id ? null : o))}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    setOverId(null)
+                    if (dragId !== null) void swap(dragId, q.id)
+                  }}
+                >
+                  <span className="board-family">{q.family}</span>
+                  {q.prompt}
+                </li>
+              ))}
+            </ol>
+          </div>
+        ))}
+      </div>
     </section>
   )
 }

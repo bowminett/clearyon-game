@@ -32,6 +32,7 @@ export function AnswerFeedback({ result, isLast, start, onSkip, onRevealed, onNe
   const [done, setDone] = useState(alreadyDone)
   const [passed, setPassed] = useState(alreadyDone ? tiersPassed(points) : 0)
   const counter = useRef<HTMLSpanElement>(null)
+  const next = useRef<HTMLButtonElement>(null)
   const mountedAt = useRef(0)
 
   useEffect(() => {
@@ -82,6 +83,11 @@ export function AnswerFeedback({ result, isLast, start, onSkip, onRevealed, onNe
     if (alreadyDone) onRevealed()
   }, [alreadyDone, onRevealed])
 
+  // The Next button is there all along (to hold the panel's size); focus it once it shows.
+  useEffect(() => {
+    if (done) next.current?.focus()
+  }, [done])
+
   const skip = () => {
     // Ignore the Enter that submitted the answer if it's still held down.
     if (performance.now() - mountedAt.current > 250) onSkip()
@@ -95,54 +101,59 @@ export function AnswerFeedback({ result, isLast, start, onSkip, onRevealed, onNe
   return (
     <section className={`screen feedback band-${band.key} ${done ? 'revealed' : 'running'}`}>
       <p className="runner-name">{timedOut ? 'Time up' : player?.name}</p>
-      {!timedOut && (
-        <>
-          <p className="reveal-metres">
-            <span ref={counter}>{done ? `+${points}m` : '+0m'}</span>
-          </p>
-          <ol className="ladder" aria-hidden>
-            {TIERS.map((tier, i) => (
-              <li
-                key={tier.key}
-                className={[
-                  'tier',
-                  `tier-${tier.key}`,
-                  i < passed ? 'lit' : '',
-                  done && i === passed - 1 ? 'final' : '',
-                ].join(' ')}
-              >
-                <span>{tier.label}</span>
-                <span>{tier.at}m</span>
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
-      {done ? (
-        <div className="verdict" role="status">
-          <p className="band-emoji" aria-hidden>
-            {bandEmoji(band.key)}
-          </p>
-          <h2 className="band-label">{band.label}!</h2>
-          <p>{detail}</p>
-          <button
-            type="button"
-            className="primary"
-            onClick={() => {
-              if (isLast) sfx.fullTime()
-              else sfx.next()
-              onNext()
-            }}
-            autoFocus
-          >
-            {isLast ? 'Full time: see results' : 'Next tackle'}
-          </button>
+      <p className="reveal-metres">
+        <span ref={counter}>{done ? `+${points}m` : '+0m'}</span>
+      </p>
+      {/* The ladder and the verdict share one grid cell: the bands light up as he runs,
+          the final one flashes, then the verdict takes the ladder's place. Skip and Next
+          share the cell below. So the panel is one size from first frame to last. */}
+      <div className="reveal-body">
+        <ol className="ladder" aria-hidden>
+          {TIERS.map((tier, i) => (
+            <li
+              key={tier.key}
+              className={[
+                'tier',
+                `tier-${tier.key}`,
+                i < passed ? 'lit' : '',
+                done && i === passed - 1 ? 'final' : '',
+              ].join(' ')}
+            >
+              <span>{tier.label}</span>
+              <span>{tier.at}m</span>
+            </li>
+          ))}
+        </ol>
+        <div className="verdict" role="status" aria-hidden={!done}>
+          {done && (
+            <>
+              <p className="band-emoji" aria-hidden>
+                {bandEmoji(band.key)}
+              </p>
+              <h2 className="band-label">{band.label}!</h2>
+              <p>{detail}</p>
+            </>
+          )}
         </div>
-      ) : (
-        <button type="button" className="skip" onClick={skip} autoFocus>
+      </div>
+      <div className="reveal-foot">
+        <button type="button" className="skip" onClick={skip} autoFocus inert={done}>
           Skip ▸▸
         </button>
-      )}
+        <button
+          ref={next}
+          type="button"
+          className="primary next"
+          inert={!done}
+          onClick={() => {
+            if (isLast) sfx.fullTime()
+            else sfx.next()
+            onNext()
+          }}
+        >
+          {isLast ? 'Full time: see results' : 'Next tackle'}
+        </button>
+      </div>
     </section>
   )
 }

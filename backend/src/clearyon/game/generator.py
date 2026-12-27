@@ -15,10 +15,12 @@ from sqlalchemy.orm import Session
 from clearyon.game.templates import FAMILIES, TEMPLATES, NoQuestionError, Params, answer_games
 from clearyon.models import DailyPuzzle, PuzzleQuestion
 
-# Variety: each family (try scoring, finals, ...) at most once a day and each question type
-# at most once. Only if the data can't fill the set that way are the limits relaxed.
-# (per family, per question type), tried in order; the last two are thin-data fallbacks.
-FAMILY_LIMITS = ((1, 1), (2, 1), (6, 2), (6, 6))
+# Variety: each family (try scoring, finals, ...) at most once a day, each question type at
+# most once, and each club in at most one question. Only if the data can't fill the set that
+# way are the limits relaxed. (per family, per question type, per club), tried in order; the
+# later ones are thin-data fallbacks.
+FAMILY_LIMITS = ((1, 1, 1), (2, 1, 1), (6, 2, 1), (6, 6, 6))
+CLUB_PARAMS = ("club_id", "club_a_id", "club_b_id")
 RECENT_DAYS = 60
 
 
@@ -38,6 +40,11 @@ def _recent_fingerprints(session: Session, puzzle_date: date) -> set[str]:
         .where(DailyPuzzle.puzzle_date.between(since, puzzle_date))
     )
     return {_fingerprint(q.template_key, q.params) for q in session.scalars(stmt)}
+
+
+def clubs_in(params: Params) -> set[int]:
+    """The clubs a question is about, e.g. both clubs of "played for both X and Y"."""
+    return {params[k] for k in CLUB_PARAMS if k in params}
 
 
 def has_good_spread(games: list[int], ratio: float = 3.0) -> bool:
@@ -61,10 +68,11 @@ def generate_puzzle(
     seen = _recent_fingerprints(session, puzzle_date)
     per_template: dict[str, int] = dict.fromkeys(TEMPLATES, 0)
     per_family: dict[str, int] = dict.fromkeys(FAMILIES, 0)
+    per_club: dict[int, int] = {}
     no_data: set[str] = set()  # question types the data has nothing for
     puzzle = DailyPuzzle(puzzle_date=puzzle_date)
 
-    for family_limit, template_limit in FAMILY_LIMITS:
+    for family_limit, template_limit, club_limit in FAMILY_LIMITS:
         for _ in range(max_attempts):
             if len(puzzle.questions) == n_questions:
                 break
@@ -86,6 +94,9 @@ def generate_puzzle(
             except NoQuestionError:
                 no_data.add(key)
                 continue
+            clubs = clubs_in(params)
+            if any(per_club.get(c, 0) >= club_limit for c in clubs):
+                continue  # already asked about this club today: try something else
             fp = _fingerprint(key, params)
             if fp in seen:
                 continue
@@ -101,6 +112,8 @@ def generate_puzzle(
 
             per_template[key] += 1
             per_family[family] += 1
+            for c in clubs:
+                per_club[c] = per_club.get(c, 0) + 1
             puzzle.questions.append(
                 PuzzleQuestion(
                     position=len(puzzle.questions) + 1,

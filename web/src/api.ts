@@ -111,11 +111,32 @@ export type AdminQuestion = {
 }
 export type AdminPuzzle = { date: string; questions: AdminQuestion[] }
 
+/** One upcoming day on the admin week board. */
+export type BoardDay = {
+  date: string
+  /** Why it can't change ("already live", "already played"); null = it can. */
+  locked: string | null
+  /** Repeats the generator avoids, e.g. two questions about one club. */
+  warnings: string[]
+  questions: { id: number; position: number; prompt: string; family: string }[]
+}
+
 const adminHeaders = (token: string) => ({ 'X-Admin-Token': token })
 
 export const adminApi = {
   puzzle: (date: string, token: string) =>
     request<AdminPuzzle>(`/admin/puzzles/${date}`, { headers: adminHeaders(token) }),
+  board: (start: string, days: number, token: string) =>
+    request<BoardDay[]>(`/admin/board?start=${start}&days=${days}`, {
+      headers: adminHeaders(token),
+    }),
+  /** Swap two questions' places (between days, or within one). Returns both days. */
+  swap: (questionA: number, questionB: number, token: string) =>
+    request<BoardDay[]>('/admin/questions/swap', {
+      method: 'POST',
+      headers: adminHeaders(token),
+      body: JSON.stringify({ question_a: questionA, question_b: questionB }),
+    }),
   /** band null = back to the algorithm's call. */
   setTier: (questionId: number, playerId: number, band: BandKey | null, token: string) =>
     request<AdminQuestion>(`/admin/questions/${questionId}/tiers`, {
