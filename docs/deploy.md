@@ -176,6 +176,9 @@ database, ships the new version and checks `/api/health`. Watch it in the repo's
 **Actions** tab. The site is unavailable for roughly 10–20 seconds while the one machine
 restarts.
 
+Merging several pull requests close together is fine: each run ships the newest commit on
+`main` that has passed CI, so an older one can't end up live last.
+
 To redeploy without a code change: **Actions → Deploy → Run workflow** (leave the box
 blank). From your PC, `fly deploy` does the same.
 

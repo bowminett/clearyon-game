@@ -18,6 +18,10 @@ concurrency:
   group: fly-production
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  actions: read # to look up which commits passed CI
+
 jobs:
   deploy:
     # Only after a green CI run for a push to main (not for pull requests).
@@ -30,9 +34,34 @@ jobs:
     env:
       FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
     steps:
+      # Two merges close together can finish CI in the wrong order. Shipping "the commit
+      # that just passed" would then put the older one live last, so ship the newest
+      # commit that has passed instead. CI's run numbers go up in the order of merging.
+      - name: Choose the commit to deploy
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ASKED_FOR: ${{ inputs.ref || github.sha }}
+          PASSED_SHA: ${{ github.event.workflow_run.head_sha }}
+          PASSED_NUMBER: ${{ github.event.workflow_run.run_number }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            ref=$ASKED_FOR
+          else
+            ref=$PASSED_SHA
+            newest=$(gh run list --workflow ci.yml --branch main --event push \
+              --status success --limit 1 --json number,headSha --jq '.[] | "\(.number) \(.headSha)"')
+            read -r number sha <<< "$newest"
+            if [ "${number:-0}" -gt "$PASSED_NUMBER" ]; then
+              echo "::notice::$PASSED_SHA passed CI, but $sha is newer: deploying that"
+              ref=$sha
+            fi
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
-          ref: ${{ inputs.ref || github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ steps.pick.outputs.ref }}
       - uses: superfly/flyctl-actions/setup-flyctl@master
       # A fresh copy before new code (and any migration) touches the database.
       # If the app is down this can't run; carry on so a fix can still ship.
