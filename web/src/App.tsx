@@ -9,7 +9,7 @@ import { skippedStart } from './pitch/reveal'
 import { totalPoints } from './share'
 import { isMuted, setMuted, sfx } from './sound'
 import { getSessionId, loadResults, saveResults, type Results } from './storage'
-import { QUESTION_SECONDS } from './timer'
+import { questionSeconds } from './timer'
 
 export default function App() {
   const [puzzle, setPuzzle] = useState<Puzzle | null>(null)
@@ -83,8 +83,8 @@ export default function App() {
       <section className="screen intro">
         <h2>Today's set</h2>
         <p>
-          {puzzle.questions.length} questions, {QUESTION_SECONDS} seconds each. Name a player who
-          fits. The rarer your answer, the further you run:
+          {puzzle.questions.length} questions, {questionSeconds(puzzle.date)} seconds each. Name a
+          player who fits. The rarer your answer, the further you run:
         </p>
         <ul className="bands">
           <li>🟧 Hit-up · 10m</li>
@@ -113,6 +113,7 @@ export default function App() {
         key={current.id}
         question={current}
         total={puzzle.questions.length}
+        seconds={questionSeconds(puzzle.date)}
         sessionId={sessionId}
         onAnswered={(r) => record(current.id, r)}
       />

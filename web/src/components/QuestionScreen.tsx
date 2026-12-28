@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, ApiError, type GuessResult, type Question } from '../api'
 import { sfx } from '../sound'
 import { questionStartedAt } from '../storage'
-import { QUESTION_SECONDS, useCountdown } from '../timer'
+import { useCountdown } from '../timer'
 
 const KEEP_WARM_MS = 8000
 
 type Props = {
   question: Question
   total: number
+  /** How long they get to answer. */
+  seconds: number
   sessionId: string
   onAnswered: (result: GuessResult) => void
 }
@@ -20,7 +22,7 @@ type Notice =
   | { kind: 'error'; message: string }
   | null
 
-export function QuestionScreen({ question, total, sessionId, onAnswered }: Props) {
+export function QuestionScreen({ question, total, seconds, sessionId, onAnswered }: Props) {
   const [startedAt] = useState(() => questionStartedAt(question.id))
   const [typed, setTyped] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,7 +32,7 @@ export function QuestionScreen({ question, total, sessionId, onAnswered }: Props
   const inFlight = useRef(false)
   const answered = useRef(false)
   const input = useRef<HTMLInputElement>(null)
-  const left = useCountdown(startedAt, !done)
+  const left = useCountdown(startedAt, !done, seconds)
 
   const submit = useCallback(
     async (name: string | null) => {
@@ -69,10 +71,10 @@ export function QuestionScreen({ question, total, sessionId, onAnswered }: Props
   // When time runs out, submit "no answer". Aimed at the absolute deadline, so re-renders
   // and page refreshes don't extend the clock.
   useEffect(() => {
-    const msLeft = startedAt + QUESTION_SECONDS * 1000 - Date.now()
+    const msLeft = startedAt + seconds * 1000 - Date.now()
     const id = setTimeout(() => void submit(null), Math.max(0, msLeft))
     return () => clearTimeout(id)
-  }, [startedAt, submit])
+  }, [startedAt, seconds, submit])
 
   // Keep the connection open while they think, so the answer goes straight through.
   useEffect(() => {
@@ -99,7 +101,7 @@ export function QuestionScreen({ question, total, sessionId, onAnswered }: Props
         </span>
       </div>
       <div className="timer-bar" aria-hidden>
-        <div style={{ width: `${(left / QUESTION_SECONDS) * 100}%` }} />
+        <div style={{ width: `${(left / seconds) * 100}%` }} />
       </div>
       <h2>{question.prompt}</h2>
 
