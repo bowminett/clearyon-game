@@ -37,12 +37,6 @@ const PLAYER = RUN_A.slice(0, 12)
 const LEFT = 2
 const TOP = ICON - PLAYER.length
 
-writeFileSync(
-  out('favicon.svg'),
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${ICON} ${ICON}" shape-rendering="crispEdges">` +
-    `<rect width="${ICON}" height="${ICON}" fill="${GRASS}"/>${rects(PLAYER, LEFT, TOP)}</svg>\n`,
-)
-
 function crc32(bytes: Buffer): number {
   let crc = ~0
   for (const b of bytes) {
@@ -61,7 +55,7 @@ function pngChunk(type: string, data: Buffer): Buffer {
   return Buffer.concat([size, body, crc])
 }
 
-/** The same icon as a PNG, every art pixel a whole number of screen pixels. */
+/** The icon as a PNG, every art pixel a whole number of screen pixels. */
 function iconPng(size: number): Buffer {
   const scale = Math.floor(size / ICON)
   const pad = Math.floor((size - ICON * scale) / 2)
@@ -87,7 +81,7 @@ function iconPng(size: number): Buffer {
 }
 
 writeFileSync(out('apple-touch-icon.png'), iconPng(180)) // iPhone home screen
-writeFileSync(out('icon-192.png'), iconPng(192)) // Android home screen, older browsers
+writeFileSync(out('icon-192.png'), iconPng(192)) // browser tabs, Google, Android home screen
 writeFileSync(out('icon-512.png'), iconPng(512)) // Android splash screen
 
 // --- Share image: 1200x630, the size chat apps and social sites expect ----------------
@@ -139,4 +133,4 @@ try {
 } finally {
   rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }
-console.log('Wrote favicon.svg, apple-touch-icon.png, icon-192.png, icon-512.png, share.png')
+console.log('Wrote apple-touch-icon.png, icon-192.png, icon-512.png, share.png')
