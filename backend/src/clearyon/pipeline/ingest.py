@@ -36,7 +36,12 @@ SELECT
     Team            AS club,
     Year            AS season,
     COUNT(*)        AS games,
-    SUM(Tries)      AS tries
+    SUM(Tries)      AS tries,
+    SUM(COALESCE(Conversions, 0) + COALESCE("Penalty Goals", 0)) AS goals,
+    SUM(COALESCE("1 Point Field Goals", 0) + COALESCE("2 Point Field Goals", 0)) AS field_goals,
+    SUM(COALESCE("Sin Bins", 0))   AS sin_bins,
+    SUM(COALESCE(Intercepts, 0))   AS intercepts,
+    SUM(COALESCE("40/20", 0))      AS forty_twenties
 FROM player_stats
 WHERE "Mins Played" > 0 AND "Player ID" IS NOT NULL
 GROUP BY external_id, Player, Team, Year, Position
@@ -99,6 +104,23 @@ class SeasonRow:
     season: int
     games: int
     tries: int = 0
+    goals: int = 0
+    field_goals: int = 0
+    sin_bins: int = 0
+    intercepts: int = 0
+    forty_twenties: int = 0
+
+
+# Counts that add up across a player's rows for one season.
+SEASON_COUNTS = (
+    "games",
+    "tries",
+    "goals",
+    "field_goals",
+    "sin_bins",
+    "intercepts",
+    "forty_twenties",
+)
 
 
 @dataclass(frozen=True)
@@ -225,17 +247,16 @@ def load_rows(session: Session, rows: Iterable[SeasonRow]) -> int:
         key = (player.id, club.id, row.season)
         season = seasons.get(key)
         if season is None:
-            season = seasons[key] = PlayerSeason(
-                player=player, club=club, season=row.season, games=0, tries=0
-            )
+            season = seasons[key] = PlayerSeason(player=player, club=club, season=row.season)
             session.add(season)
         if key not in touched:
             # Row from a previous load (or brand new): the fresh data replaces it.
-            season.games, season.tries = 0, 0
+            for name in SEASON_COUNTS:
+                setattr(season, name, 0)
             touched.add(key)
         # The raw data splits a season across positions (and name spellings): add them up.
-        season.games += row.games
-        season.tries += row.tries
+        for name in SEASON_COUNTS:
+            setattr(season, name, getattr(season, name) + int(getattr(row, name)))
         if row.position:
             positions.setdefault(key, Counter())[row.position] += row.games
         count += 1
@@ -374,10 +395,16 @@ def ingest(
     raw_db: Path,
     season_window: int | None = None,
     merges: Mapping[str, str] | None = None,
+    *,
+    seasons_only: bool = False,
 ) -> IngestResult:
+    """seasons_only: refresh players and their season totals, leave matches alone. Much
+    lighter, so it fits in the live machine's memory."""
     merges = read_merges() if merges is None else merges
     rows = latest_seasons(merge_seasons(read_raw(raw_db), merges), season_window)
     n_rows = load_rows(session, rows)
+    if seasons_only:
+        return IngestResult(n_rows, 0, 0)
     kept = {r.season for r in rows}
     match_rows = [m for m in read_matches(raw_db) if m.season in kept]
     appearance_rows = merge_appearances(read_appearances(raw_db), merges)

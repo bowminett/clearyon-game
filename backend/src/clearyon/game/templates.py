@@ -8,13 +8,14 @@ match data loaded), and the generator moves on to other templates.
 """
 
 import random
+import string
 from dataclasses import dataclass
 from typing import Any, ClassVar, Protocol
 
-from sqlalchemy import Select, and_, distinct, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, distinct, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
-from clearyon.models import Appearance, Club, Match, Player, PlayerSeason
+from clearyon.models import Appearance, Club, Match, Player, PlayerAlias, PlayerSeason
 from clearyon.pipeline.ingest import BENCH_ROLES
 
 Params = dict[str, Any]
@@ -64,7 +65,9 @@ SCORING = "Scoring"  # tries and field goals
 FINALS = "Finals"
 POSITIONS = "Positions"
 TEAMMATES = "Teammates"
-FAMILIES = (CLUB_CAREERS, CLUB_GAMES, SCORING, FINALS, POSITIONS, TEAMMATES)
+SKILLS = "Skills"  # goals, sin bins, intercepts...: a season, any club
+NAMES = "Names"
+FAMILIES = (CLUB_CAREERS, CLUB_GAMES, SCORING, FINALS, POSITIONS, TEAMMATES, SKILLS, NAMES)
 
 
 class NoQuestionError(Exception):
@@ -142,7 +145,7 @@ def _random_club(rng: random.Random, session: Session, exclude: int | None = Non
 class PlayedForBoth:
     key: ClassVar[str] = "played_for_both"
     family: ClassVar[str] = CLUB_CAREERS
-    min_answers: ClassVar[int | None] = 3  # club switchers are scarce, so allow smaller answer sets
+    min_answers: ClassVar[int | None] = 6
     spread_ratio: ClassVar[float] = 3.0
     context_unit: ClassVar[str] = "games"
 
@@ -762,6 +765,248 @@ class FieldGoalForClub:
         return _games(stmt, session)  # field goals for the club
 
 
+# --- Skills: league-wide in one season, so they stay broad enough to have a go at ------
+
+
+class SeasonSkill:
+    """Did something at least once in a season, for any club. Subclasses say what."""
+
+    key: ClassVar[str]
+    family: ClassVar[str] = SKILLS
+    min_answers: ClassVar[int | None] = 12
+    spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str]
+    SEASONS_BACK: ClassVar[int] = 5
+    column: ClassVar[str]  # a count on PlayerSeason
+    did: ClassVar[str]
+
+    def sample_params(self, rng: random.Random, session: Session) -> Params:
+        seasons = session.scalars(select(PlayerSeason.season).distinct().where(self._count() > 0))
+        return {"season": pick_season(rng, list(seasons), max_back=self.SEASONS_BACK)}
+
+    def prompt(self, params: Params) -> str:
+        return f"Name a player who {self.did} in {params['season']}"
+
+    def _count(self) -> ColumnElement[int]:
+        return getattr(PlayerSeason, self.column)
+
+    def _in_range(self, params: Params) -> ColumnElement[bool]:
+        return PlayerSeason.season == params["season"]
+
+    def valid_player_ids(self, session: Session, params: Params) -> set[int]:
+        return set(self.relevant_games(session, params))
+
+    def relevant_games(self, session: Session, params: Params) -> dict[int, int]:
+        return _games(
+            select(PlayerSeason.player_id, func.sum(self._count()))
+            .where(self._count() > 0, self._in_range(params))
+            .group_by(PlayerSeason.player_id),
+            session,
+        )
+
+
+class GoalInSeason(SeasonSkill):
+    key: ClassVar[str] = "goal_in_season"
+    context_unit: ClassVar[str] = "goals"
+    column: ClassVar[str] = "goals"
+    did: ClassVar[str] = "kicked a goal (conversion or penalty)"
+
+
+class FieldGoalInSeason(SeasonSkill):
+    key: ClassVar[str] = "field_goal_in_season"
+    context_unit: ClassVar[str] = "field goals"
+    column: ClassVar[str] = "field_goals"
+    did: ClassVar[str] = "kicked a field goal"
+
+
+class SinBinInSeason(SeasonSkill):
+    key: ClassVar[str] = "sin_bin_in_season"
+    context_unit: ClassVar[str] = "sin bins"
+    column: ClassVar[str] = "sin_bins"
+    did: ClassVar[str] = "was sin-binned"
+
+
+class InterceptInSeason(SeasonSkill):
+    key: ClassVar[str] = "intercept_in_season"
+    context_unit: ClassVar[str] = "intercepts"
+    column: ClassVar[str] = "intercepts"
+    did: ClassVar[str] = "took an intercept"
+
+
+class FortyTwentySince(SeasonSkill):
+    """Too few in one season to be fair, so this one covers the last few."""
+
+    key: ClassVar[str] = "forty_twenty_since"
+    context_unit: ClassVar[str] = "40/20s"
+    column: ClassVar[str] = "forty_twenties"
+    did: ClassVar[str] = "kicked a 40/20"
+
+    def sample_params(self, rng: random.Random, session: Session) -> Params:
+        latest = session.scalar(select(func.max(PlayerSeason.season)).where(self._count() > 0))
+        if latest is None:
+            raise NoQuestionError
+        return {"since": latest - rng.choice([2, 3, 4])}
+
+    def prompt(self, params: Params) -> str:
+        return f"Name a player who has {self.did} since the start of {params['since']}"
+
+    def _in_range(self, params: Params) -> ColumnElement[bool]:
+        return PlayerSeason.season >= params["since"]
+
+
+class PlayedTwoPositions:
+    """Started at least one game in each. Playing one of them only once = the clever pick."""
+
+    key: ClassVar[str] = "two_positions"
+    family: ClassVar[str] = POSITIONS
+    min_answers: ClassVar[int | None] = 12
+    spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "starts"  # in whichever of the two they played less
+
+    def sample_params(self, rng: random.Random, session: Session) -> Params:
+        found = set(session.scalars(select(Appearance.position).distinct()))
+        positions = sorted(p for p in found if p and p not in BENCH_ROLES)
+        if len(positions) < 2:
+            raise NoQuestionError
+        a, b = sorted(rng.sample(positions, 2))
+        return {"position_a": a, "position_b": b}
+
+    def prompt(self, params: Params) -> str:
+        return (
+            f"Name a player who has started games at both {params['position_a']} "
+            f"and {params['position_b']}"
+        )
+
+    def valid_player_ids(self, session: Session, params: Params) -> set[int]:
+        return set(self.relevant_games(session, params))
+
+    def relevant_games(self, session: Session, params: Params) -> dict[int, int]:
+        clubs = session.scalars(select(Club.id)).all()
+        a, b = (
+            _games(
+                select(Appearance.player_id, func.count())
+                # Every club, spelled out so SQLite can use the (club, position) index.
+                .where(Appearance.club_id.in_(clubs), Appearance.position == params[k])
+                .group_by(Appearance.player_id),
+                session,
+            )
+            for k in ("position_a", "position_b")
+        )
+        return {pid: min(a[pid], b[pid]) for pid in a.keys() & b.keys()}
+
+
+# --- Names: no stats needed, so anyone can have a go ------------------------------------
+
+
+def _spellings(session: Session) -> list[tuple[int, list[str]]]:
+    """(player id, words of the name) for every spelling a player has appeared under."""
+    rows = {(pid, name) for pid, name in session.execute(select(Player.id, Player.name))}
+    aliases = select(PlayerAlias.player_id, PlayerAlias.name)
+    rows |= {(pid, name) for pid, name in session.execute(aliases)}
+    return [(pid, name.split()) for pid, name in sorted(rows) if len(name.split()) > 1]
+
+
+def _surname_letters(words: list[str]) -> set[str]:
+    """Both D and B for "Jack de Belin": either is a fair reading."""
+    return {words[1][0].upper(), words[-1][0].upper()}
+
+
+class NameQuestion:
+    """Subclasses decide whether a name fits. Every spelling counts, so Matt and Matthew
+    Dufty are both right. Nothing to count in context: fame alone decides rarity."""
+
+    family: ClassVar[str] = NAMES
+    min_answers: ClassVar[int | None] = 10
+    spread_ratio: ClassVar[float] = 3.0
+    context_unit: ClassVar[str] = "games"
+
+    def fits(self, words: list[str], params: Params) -> bool:
+        raise NotImplementedError
+
+    def valid_player_ids(self, session: Session, params: Params) -> set[int]:
+        return {pid for pid, words in _spellings(session) if self.fits(words, params)}
+
+    def relevant_games(self, session: Session, params: Params) -> dict[int, int] | None:
+        return None
+
+
+class FirstName(NameQuestion):
+    key: ClassVar[str] = "first_name"
+
+    def sample_params(self, rng: random.Random, session: Session) -> Params:
+        shared: dict[str, set[int]] = {}
+        for pid, words in _spellings(session):
+            shared.setdefault(words[0], set()).add(pid)
+        common = sorted(n for n, ids in shared.items() if len(ids) >= (self.min_answers or 0))
+        if not common:
+            raise NoQuestionError
+        return {"first_name": rng.choice(common)}
+
+    def prompt(self, params: Params) -> str:
+        return f"Name a player whose first name is {params['first_name']}"
+
+    def fits(self, words: list[str], params: Params) -> bool:
+        return words[0] == params["first_name"]
+
+
+class SurnameLetter(NameQuestion):
+    key: ClassVar[str] = "surname_letter"
+    min_answers: ClassVar[int | None] = 20
+
+    def sample_params(self, rng: random.Random, session: Session) -> Params:
+        return {"letter": rng.choice(string.ascii_uppercase)}
+
+    def prompt(self, params: Params) -> str:
+        return f"Name a player whose surname starts with {params['letter']}"
+
+    def fits(self, words: list[str], params: Params) -> bool:
+        return params["letter"] in _surname_letters(words)
+
+
+class SameInitials(NameQuestion):
+    key: ClassVar[str] = "same_initials"
+
+    def sample_params(self, rng: random.Random, session: Session) -> Params:
+        return {}
+
+    def prompt(self, params: Params) -> str:
+        return "Name a player whose first name and surname start with the same letter"
+
+    def fits(self, words: list[str], params: Params) -> bool:
+        return words[0][0].upper() in _surname_letters(words)
+
+
+class DoubleBarrelled(NameQuestion):
+    key: ClassVar[str] = "double_barrelled"
+
+    def sample_params(self, rng: random.Random, session: Session) -> Params:
+        return {}
+
+    def prompt(self, params: Params) -> str:
+        return "Name a player with a double-barrelled surname (one with a hyphen)"
+
+    def fits(self, words: list[str], params: Params) -> bool:
+        return any("-" in w for w in words[1:])
+
+
+# The newer kinds: the generator puts a couple in each day's set (see generator.LIMITS).
+FEATURED = frozenset(
+    {
+        "goal_in_season",
+        "field_goal_in_season",
+        "sin_bin_in_season",
+        "intercept_in_season",
+        "forty_twenty_since",
+        "two_positions",
+        "first_name",
+        "surname_letter",
+        "same_initials",
+        "double_barrelled",
+    }
+)
+# No longer asked, but still here so days that used them keep working.
+RETIRED = frozenset({"field_goal_for_club"})  # now league-wide: field_goal_in_season
+
 TEMPLATES: dict[str, QuestionTemplate] = {
     t.key: t
     for t in (
@@ -783,6 +1028,16 @@ TEMPLATES: dict[str, QuestionTemplate] = {
         HatTrickForClub(),
         PlayedAlongside(),
         FieldGoalForClub(),
+        GoalInSeason(),
+        FieldGoalInSeason(),
+        SinBinInSeason(),
+        InterceptInSeason(),
+        FortyTwentySince(),
+        PlayedTwoPositions(),
+        FirstName(),
+        SurnameLetter(),
+        SameInitials(),
+        DoubleBarrelled(),
     )
 }
 

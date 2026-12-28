@@ -89,6 +89,12 @@ class PlayerSeason(Base):
     season: Mapped[int] = mapped_column(index=True)
     games: Mapped[int]
     tries: Mapped[int] = mapped_column(default=0)
+    # Counts behind the "Skills" questions ("Name a player who was sin-binned in 2024").
+    goals: Mapped[int] = mapped_column(default=0, server_default="0")  # conversions, penalties
+    field_goals: Mapped[int] = mapped_column(default=0, server_default="0")
+    sin_bins: Mapped[int] = mapped_column(default=0, server_default="0")
+    intercepts: Mapped[int] = mapped_column(default=0, server_default="0")
+    forty_twenties: Mapped[int] = mapped_column(default=0, server_default="0")
     position: Mapped[str | None] = mapped_column(String(30))
 
     player: Mapped[Player] = relationship(back_populates="seasons")
@@ -122,7 +128,8 @@ class Appearance(Base):
         UniqueConstraint("match_id", "player_id"),
         # Marking a guess looks up one club's games (often in one position). Without this
         # SQLite reads all 115k+ rows each time.
-        Index("ix_appearances_club_position", "club_id", "position"),
+        # player_id is in it so counting starts never has to open the rows themselves.
+        Index("ix_appearances_club_position", "club_id", "position", "player_id"),
     )
 
     id: Mapped[int] = mapped_column(primary_key=True)

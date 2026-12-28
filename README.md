@@ -60,6 +60,7 @@ cd web; npm run lint; npm test; npm run build
 
 - **Scraper schema changed** → edit the `RAW_*_SQL` queries in `pipeline/ingest.py`; `test_reads_scraper_schema` shows the expected shape.
 - **New question type** → add a class to `game/templates.py` and register it in `TEMPLATES`, plus a test. Season-level questions query `player_seasons`; match-level ones (finals, grand finals, opponents) query `matches` + `appearances`. Find finals with `Match.stage`, never round numbers. Raise `NoQuestionError` from `sample_params` when the data has nothing to ask.
+- **How a day is put together** → `LIMITS` in `game/generator.py`: one question per family and club, two of the newer kinds (`FEATURED` in `templates.py`), easiest first. To stop asking a type, add its key to `RETIRED` rather than deleting it, so old days keep working.
 - **New column or table** → edit `models.py`, then `uv run alembic revision --autogenerate -m "what changed"` and review the generated file.
 - **Tune rarity** → `game/rarity.py` is pure functions; change them test-first.
 - **Rarest-answer tie** → `generate` flags it; choose the match winner with `uv run clearyon set-winner <question id> "<player name>"`. Until you do, tied players get try time and nobody gets match winner.
