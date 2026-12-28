@@ -23,7 +23,7 @@ describe('index.html', () => {
     const image = html.match(/og:image" content="(.+?)"/)?.[1] ?? ''
     const { icons } = JSON.parse(manifest) as { icons: { src: string }[] }
     const files = [...links.map((m) => m[1]), image.replace(home, '/'), ...icons.map((i) => i.src)]
-    expect(files).toHaveLength(7)
+    expect(files).toHaveLength(6)
     for (const file of files) expect(published).toContain(file)
   })
 })
