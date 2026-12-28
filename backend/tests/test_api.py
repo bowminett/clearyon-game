@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from clearyon.game import service
@@ -76,6 +77,26 @@ def test_typo_gets_a_suggestion_and_is_not_recorded(client: TestClient, seeded: 
     assert body["suggestion"] == valid.name
     # Nothing was recorded, so accepting the suggestion still counts.
     assert _guess(client, q, valid.name).json()["status"] == "scored"
+
+
+def test_last_name_alone_is_offered_only_when_it_means_one_player(
+    client: TestClient, seeded: Session
+):
+    q = _todays_puzzle(seeded).questions[0]
+    valid, invalid = _valid_and_invalid(seeded, q)
+    valid.name, invalid.name = "Al Zedworth", "Bo Zedworth"
+    seeded.commit()
+    body = _guess(client, q, "zedworth").json()
+    assert (body["status"], body["suggestion"]) == ("suggestion", "Al Zedworth")
+
+    valid.name = "Al Other"  # now nobody called Zedworth fits, and two share the name
+    another = seeded.scalars(
+        select(Player).where(Player.id.not_in(service.answer_scores(seeded, q)))
+    ).all()
+    next(p for p in another if p.id != invalid.id).name = "Cy Zedworth"
+    seeded.commit()
+    assert _guess(client, q, "zedworth").json()["status"] == "several"
+    assert _guess(client, q, None).json()["status"] == "scored"  # nothing was recorded
 
 
 def test_unknown_name_is_not_found_and_not_recorded(client: TestClient, seeded: Session):

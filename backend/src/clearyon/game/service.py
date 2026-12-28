@@ -47,15 +47,16 @@ def get_puzzle(session: Session, puzzle_date: date) -> DailyPuzzle | None:
     return session.scalar(select(DailyPuzzle).where(DailyPuzzle.puzzle_date == puzzle_date))
 
 
-def match_name(session: Session, typed: str) -> NameMatch:
-    """Recognise a typed name: exact, one "did you mean" suggestion, or nothing."""
+def match_answer(session: Session, question: PuzzleQuestion, typed: str) -> NameMatch:
+    """Recognise a typed name: exact, one "did you mean" suggestion, a last name several
+    players share, or nothing."""
     # Every spelling a player has appeared under counts ("Matt Dufty", "Matthew Dufty").
     players = [(pid, name) for pid, name in session.execute(select(Player.id, Player.name))]
     players += [
         (pid, name)
         for pid, name in session.execute(select(PlayerAlias.player_id, PlayerAlias.name))
     ]
-    return names.match_name(typed, players)
+    return names.match_answer(typed, players, lambda: answer_scores(session, question).keys())
 
 
 @dataclass(frozen=True)

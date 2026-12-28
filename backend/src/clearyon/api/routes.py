@@ -112,9 +112,11 @@ def submit_guess(question_id: int, body: GuessIn, session: DbSession) -> GuessRe
 
     candidates: list[Player] | None = None  # None = timed out
     if body.name is not None:
-        match = service.match_name(session, body.name)
+        match = service.match_answer(session, question, body.name)
         if match.kind is MatchKind.SUGGESTION:
             return GuessResponse(status="suggestion", suggestion=match.suggestion)
+        if match.kind is MatchKind.SEVERAL:
+            return GuessResponse(status="several")
         if match.kind is MatchKind.NONE:
             return GuessResponse(status="not_found")
         candidates = [p for pid in match.player_ids if (p := session.get(Player, pid))]

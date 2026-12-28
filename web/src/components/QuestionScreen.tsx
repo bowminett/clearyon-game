@@ -17,6 +17,7 @@ type Props = {
 
 type Notice =
   | { kind: 'suggestion'; name: string }
+  | { kind: 'several' }
   | { kind: 'not_found' }
   | { kind: 'invalid'; name: string }
   | { kind: 'error'; message: string }
@@ -54,7 +55,7 @@ export function QuestionScreen({ question, total, seconds, sessionId, onAnswered
           sfx.invalid()
           setTyped('')
           input.current?.focus()
-        } else setNotice({ kind: 'not_found' })
+        } else setNotice({ kind: res.status })
       } catch (err) {
         setNotice({
           kind: 'error',
@@ -141,8 +142,8 @@ export function QuestionScreen({ question, total, seconds, sessionId, onAnswered
               setTyped(e.target.value)
               setNotice(null)
             }}
-            placeholder="Player's full name"
-            aria-label="Player's full name"
+            placeholder="Player's name"
+            aria-label="Player's name"
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
@@ -158,6 +159,11 @@ export function QuestionScreen({ question, total, seconds, sessionId, onAnswered
       {notice?.kind === 'invalid' && (
         <p className="invalid-popup" role="alert" key={notice.name}>
           ✗ INVALID: {notice.name} doesn't fit. Keep going!
+        </p>
+      )}
+      {notice?.kind === 'several' && (
+        <p className="hint" role="alert">
+          More than one player has that last name. Type their full name.
         </p>
       )}
       {notice?.kind === 'not_found' && (

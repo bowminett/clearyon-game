@@ -27,6 +27,7 @@ export type GuessResult = {
 export type GuessResponse =
   | { status: 'scored'; result: GuessResult }
   | { status: 'suggestion'; suggestion: string }
+  | { status: 'several' }
   | { status: 'not_found' }
   | { status: 'invalid'; invalid_name: string }
 

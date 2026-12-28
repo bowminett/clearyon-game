@@ -73,6 +73,7 @@ cd web; npm run lint; npm test; npm run build
 ## Known limits / next steps
 
 - Players are identified by nrl.com's **Player ID**, so namesakes stay apart and name changes merge. Every spelling is kept in `player_aliases` and accepted as an answer.
+- A **last name alone** is offered back ("Did you mean ...?") when it can only mean one player: the only one with that name, or the only one who fits the question. Rules and typo limits are in `backend/src/clearyon/game/names.py`.
 - Rarity blends **games in the question's context** (e.g. for that club; each template's `relevant_games`) with **career games**, 70/30 (`rarity.blended_scores`). Careers start at the first scraped season (2010), so earlier games aren't counted. Crowd pick-rates (`rarity.blend`) are ready to be wired in once guesses build up.
 - Questions about one season lean recent (`templates.pick_season`): the latest 10 seasons are 4x as likely as older ones.
 - nrl.com occasionally gives one player two ids: add the pair to `pipeline/player_merges.csv` and re-ingest (from a fresh database, so the old duplicate disappears).

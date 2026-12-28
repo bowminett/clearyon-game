@@ -53,10 +53,12 @@ class GuessOut(BaseModel):
 class GuessResponse(BaseModel):
     """scored: the answer counted (see `result`). Anything else records nothing and the
     player can try again while their clock keeps running:
-    suggestion (a likely typo), not_found (no such player), invalid (real player, wrong answer).
+    suggestion (a likely typo, or a last name only one player can mean), several (a last name
+    alone, too many players share it), not_found (no such player), invalid (real player,
+    wrong answer).
     """
 
-    status: Literal["scored", "suggestion", "not_found", "invalid"]
+    status: Literal["scored", "suggestion", "several", "not_found", "invalid"]
     result: GuessOut | None = None
     suggestion: str | None = None  # "Did you mean ...?"
     invalid_name: str | None = None  # the player who doesn't fit
