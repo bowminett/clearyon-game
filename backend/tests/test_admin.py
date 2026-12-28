@@ -229,3 +229,24 @@ def test_question_stats_show_drop_off_and_popular_answers(
     assert [p["percent"] for p in body[0]["most_picked"]] == [100]
     far_off = service.today() + timedelta(days=300)
     assert admin.get(f"/api/admin/stats/{far_off}").status_code == 404
+
+
+def test_password_check(seeded: Session):
+    client = _client(seeded, TOKEN)
+    url = "/api/admin/check"
+    assert client.get(url, headers={"X-Admin-Token": TOKEN}).status_code == 200
+    assert client.get(url).status_code == 401
+    # A pasted accent or symbol is a wrong password like any other, not a crash.
+    for wrong in (b"", b"nope", b"caf\xe9", TOKEN.encode() + b"\xa3"):
+        assert client.get(url, headers={b"X-Admin-Token": wrong}).status_code == 401
+
+
+def test_every_admin_route_needs_the_password(seeded: Session):
+    client = _client(seeded, TOKEN)
+    paths = client.get("/openapi.json").json()["paths"]
+    admin = {path: ops for path, ops in paths.items() if path.startswith("/api/admin")}
+    assert len(admin) >= 6
+    for path, ops in admin.items():
+        url = path.replace("{puzzle_date}", "2026-01-01").replace("{question_id}", "1")
+        for method in ops:
+            assert client.request(method, url).status_code == 401, (method, path)

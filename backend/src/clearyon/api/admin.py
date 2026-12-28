@@ -35,11 +35,20 @@ def require_admin(
 ) -> None:
     if not settings.admin_token:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Admin is off: set CLEARYON_ADMIN_TOKEN")
-    if x_admin_token is None or not compare_digest(x_admin_token, settings.admin_token):
+    # Compared as bytes: compare_digest crashes on text with accents or symbols in it.
+    if x_admin_token is None or not compare_digest(
+        x_admin_token.encode(), settings.admin_token.encode()
+    ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Wrong admin password")
 
 
 router = APIRouter(prefix="/api/admin", dependencies=[Depends(require_admin)])
+
+
+@router.get("/check")
+def check_password() -> dict[str, str]:
+    """The login form asks this before opening the page. require_admin does the checking."""
+    return {"status": "ok"}
 
 
 def _question_out(session: DbSession, question: PuzzleQuestion) -> AdminQuestionOut:
