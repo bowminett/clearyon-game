@@ -21,7 +21,7 @@ from clearyon.api.schemas import (
     QuestionStatsOut,
     StatsOut,
     SwapIn,
-    TierIn,
+    TiersIn,
 )
 from clearyon.config import Settings, get_settings
 from clearyon.game import schedule, service, stats
@@ -90,12 +90,12 @@ def puzzle_tiers(puzzle_date: date, session: DbSession) -> AdminPuzzleOut:
 
 
 @router.post("/questions/{question_id}/tiers")
-def set_tier(question_id: int, body: TierIn, session: DbSession) -> AdminQuestionOut:
+def set_tiers(question_id: int, body: TiersIn, session: DbSession) -> AdminQuestionOut:
     question = session.get(PuzzleQuestion, question_id)
     if question is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Question not found")
     try:
-        service.set_tier(session, question, body.player_id, body.band)
+        service.set_tiers(session, question, {m.player_id: m.band for m in body.moves})
     except ValueError as err:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(err)) from None
     return _question_out(session, question)

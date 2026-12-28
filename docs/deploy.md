@@ -237,6 +237,10 @@ fly scale memory 512 --app NAME
 If only season totals need refreshing (say, a new count column on `player_seasons`), run
 `clearyon ingest --seasons-only` instead: it leaves matches alone and needs no memory bump.
 
+After changing the fame numbers in `rarity.py`, run `clearyon backup` then
+`clearyon refresh-fame`: deploying alone doesn't change the fame stored for each player. Today
+and the days you've sorted by hand keep their bands; other upcoming days use the new numbers.
+
 (`sftp put` never overwrites a file, hence the `rm` first. The memory bump is explained
 in first deploy step 7.)
 To add a `player_merges.csv` pair, the README says to re-ingest from a fresh database. In

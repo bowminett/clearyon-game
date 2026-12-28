@@ -113,7 +113,13 @@ def test_recent_games_count_more_than_old_ones():
     recent = fame_score([(2026, 20, 0)], latest=2026)
     old = fame_score([(2016, 20, 0)], latest=2026)
     assert recent == 20
-    assert old == pytest.approx(20 * 0.35)  # faded down to the floor, not to nothing
+    assert old == pytest.approx(20 * 0.15)  # faded down to the floor, not to nothing
+
+
+def test_a_retired_regular_is_rarer_than_a_shorter_current_career():
+    retired = fame_score([(s, 24, 2) for s in range(2010, 2017)], latest=2026)
+    current = fame_score([(2025, 20, 2), (2026, 20, 2)], latest=2026)
+    assert retired < current
 
 
 def test_tries_and_position_add_fame():
@@ -124,7 +130,7 @@ def test_tries_and_position_add_fame():
 
 
 def test_estimated_earlier_games_count_at_the_floor():
-    assert fame_score([], latest=2026, prior_games=100) == pytest.approx(35)
+    assert fame_score([], latest=2026, prior_games=100) == pytest.approx(15)
 
 
 ACTIVE_STAR, OLD_FORWARD, UNKNOWN = 1, 2, 3
