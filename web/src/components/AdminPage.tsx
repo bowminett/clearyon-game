@@ -38,19 +38,104 @@ function shiftDay(iso: string, days: number): string {
   return isoDay(new Date(y, m - 1, d + days))
 }
 
+/** Shows the login form until the server accepts a password, and only then the admin page. */
 export default function AdminPage() {
-  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY) ?? '')
+  const [token, setToken] = useState<string | null>(null)
+  const [message, setMessage] = useState<string | null>(null)
+
+  const logOut = useCallback((why: string) => {
+    sessionStorage.removeItem(TOKEN_KEY)
+    setMessage(why)
+    setToken(null)
+  }, [])
+
+  if (token === null) return <Login message={message} onLogin={setToken} />
+  return <AdminTabs token={token} onRejected={logOut} />
+}
+
+function Login({
+  message,
+  onLogin,
+}: {
+  message: string | null
+  onLogin: (token: string) => void
+}) {
+  // A password that worked earlier in this browser tab is checked again on a refresh.
+  const [saved] = useState(() => sessionStorage.getItem(TOKEN_KEY))
+  const [typed, setTyped] = useState('')
+  const [checking, setChecking] = useState(saved !== null)
+  const [error, setError] = useState(message)
+
+  const check = useCallback(
+    (password: string) =>
+      adminApi.check(password).then(
+        () => {
+          sessionStorage.setItem(TOKEN_KEY, password)
+          onLogin(password)
+        },
+        (err: unknown) => {
+          if (err instanceof ApiError && err.status === 401) sessionStorage.removeItem(TOKEN_KEY)
+          setError(err instanceof ApiError ? err.message : "Couldn't reach the server, try again")
+          setChecking(false)
+        },
+      ),
+    [onLogin],
+  )
+
+  useEffect(() => {
+    if (saved !== null) void check(saved)
+  }, [saved, check])
+
+  return (
+    <main className="admin">
+      <h1>Admin</h1>
+      <form
+        className="screen"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (checking) return
+          setChecking(true)
+          setError(null)
+          void check(typed)
+        }}
+      >
+        <label htmlFor="admin-token">Admin password (CLEARYON_ADMIN_TOKEN)</label>
+        <input
+          id="admin-token"
+          type="password"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          autoFocus
+        />
+        <button className="primary" type="submit" disabled={!typed || checking}>
+          {checking ? 'Checking...' : 'Open'}
+        </button>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
+    </main>
+  )
+}
+
+function AdminTabs({
+  token,
+  onRejected,
+}: {
+  token: string
+  onRejected: (why: string) => void
+}) {
   const [date, setDate] = useState(() => isoDay(new Date()))
   const [puzzle, setPuzzle] = useState<AdminPuzzle | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [needsLogin, setNeedsLogin] = useState(!token)
   const [find, setFind] = useState('')
   // Bumped after a swap that touches the day shown below, to load it again.
   const [reload, setReload] = useState(0)
   const [tab, setTab] = useState<'day' | 'questions' | 'stats'>('day')
 
   useEffect(() => {
-    if (needsLogin) return
     let cancelled = false
     adminApi
       .puzzle(date, token)
@@ -62,47 +147,17 @@ export default function AdminPage() {
       .catch((err: unknown) => {
         if (cancelled) return
         setPuzzle(null)
-        if (err instanceof ApiError && err.status === 401) setNeedsLogin(true)
-        setError(err instanceof Error ? err.message : 'Something went wrong')
+        if (err instanceof ApiError && err.status === 401) onRejected(err.message)
+        else setError(err instanceof Error ? err.message : 'Something went wrong')
       })
     return () => {
       cancelled = true
     }
-  }, [date, token, needsLogin, reload])
+  }, [date, token, onRejected, reload])
 
   const replaceQuestion = useCallback((q: AdminQuestion) => {
     setPuzzle((p) => p && { ...p, questions: p.questions.map((x) => (x.id === q.id ? q : x)) })
   }, [])
-
-  if (needsLogin) {
-    return (
-      <main className="admin">
-        <h1>Tier review</h1>
-        <form
-          className="screen"
-          onSubmit={(e) => {
-            e.preventDefault()
-            sessionStorage.setItem(TOKEN_KEY, token)
-            setError(null)
-            setNeedsLogin(false)
-          }}
-        >
-          <label htmlFor="admin-token">Admin password (CLEARYON_ADMIN_TOKEN)</label>
-          <input
-            id="admin-token"
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            autoFocus
-          />
-          <button className="primary" type="submit" disabled={!token}>
-            Open
-          </button>
-          {error && <p className="error">{error}</p>}
-        </form>
-      </main>
-    )
-  }
 
   return (
     <main className="admin">

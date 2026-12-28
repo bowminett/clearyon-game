@@ -155,6 +155,12 @@ export type QuestionStats = {
 const adminHeaders = (token: string) => ({ 'X-Admin-Token': token })
 
 export const adminApi = {
+  /** Succeeds only if the password is right. */
+  check: async (token: string) => {
+    // Browsers refuse to send characters like • or curly quotes in a header.
+    if (/[^\x20-\xff]/.test(token)) throw new ApiError(401, 'Wrong admin password')
+    await request<{ status: string }>('/admin/check', { headers: adminHeaders(token) })
+  },
   puzzle: (date: string, token: string) =>
     request<AdminPuzzle>(`/admin/puzzles/${date}`, { headers: adminHeaders(token) }),
   board: (start: string, days: number, token: string) =>

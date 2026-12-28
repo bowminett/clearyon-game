@@ -1,18 +1,25 @@
 import { useEffect, useState } from 'react'
 
-export const QUESTION_SECONDS = 25
+/**
+ * Seconds per question for a day's set. Decided by the set's date, not by when the update
+ * goes live, so everyone ranked on the same day gets the same clock. To change it again,
+ * add a newer date rather than editing these.
+ */
+export function questionSeconds(puzzleDate: string): number {
+  return puzzleDate >= '2026-12-29' ? 30 : 25
+}
 
-export function secondsLeft(startedAt: number, now: number, limit = QUESTION_SECONDS): number {
+export function secondsLeft(startedAt: number, now: number, limit: number): number {
   return Math.max(0, Math.ceil(limit - (now - startedAt) / 1000))
 }
 
 /** Seconds remaining, re-rendering a few times a second while `running`. */
-export function useCountdown(startedAt: number, running: boolean): number {
+export function useCountdown(startedAt: number, running: boolean, limit: number): number {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
     if (!running) return
     const id = setInterval(() => setNow(Date.now()), 250)
     return () => clearInterval(id)
   }, [running])
-  return secondsLeft(startedAt, now)
+  return secondsLeft(startedAt, now, limit)
 }
