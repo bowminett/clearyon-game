@@ -1,7 +1,7 @@
 import sqlite3
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from clearyon.models import Appearance, Club, Match, Player, PlayerSeason
@@ -51,7 +51,9 @@ def _raw_db(tmp_path: Path) -> Path:
             'CREATE TABLE player_stats ("Year" INT, "Round" INT, "Stage" TEXT, "Team" TEXT, '
             '"Player" TEXT, "Player ID" INT, "Match ID" INT, "Position" TEXT, '
             '"Mins Played" REAL, "Tries" INT, '
-            '"1 Point Field Goals" INT DEFAULT 0, "2 Point Field Goals" INT DEFAULT 0)'
+            '"1 Point Field Goals" INT DEFAULT 0, "2 Point Field Goals" INT DEFAULT 0, '
+            '"Conversions" INT DEFAULT 0, "Penalty Goals" INT DEFAULT 0, '
+            '"Sin Bins" INT DEFAULT 0, "Intercepts" INT DEFAULT 0, "40/20" INT DEFAULT 0)'
         )
         conn.executemany(
             'INSERT INTO player_stats (Year, Round, Stage, Team, Player, "Player ID", '
@@ -114,7 +116,9 @@ def test_merged_ids_load_as_one_player(session: Session, tmp_path: Path):
     raw = _raw_db(tmp_path)
     with sqlite3.connect(raw) as conn:
         conn.execute(
-            "INSERT INTO player_stats VALUES "
+            'INSERT INTO player_stats (Year, Round, Stage, Team, Player, "Player ID", '
+            '"Match ID", Position, "Mins Played", Tries, "1 Point Field Goals", '
+            '"2 Point Field Goals") VALUES '
             "(2025, 1, 'regular', 'Storm', 'Jo Bloggs', 70, 101, 'Centre', 80, 2, 1, 0)"
         )
     ingest(session, raw, merges={"70": "7"})
@@ -183,3 +187,23 @@ def test_fame_and_household_names(session: Session):
     fame = {p.name: p.fame for p in session.scalars(select(Player))}
     assert fame["Current Star"] > fame["Old Forward"]
     assert fame["Legend"] == fame["Current Star"]  # as famous as the most famous
+
+
+def test_skill_counts_are_loaded_without_touching_matches(session: Session, tmp_path: Path):
+    raw = _raw_db(tmp_path)
+    ingest(session, raw)
+    before = session.scalar(select(func.count()).select_from(Match))
+    with sqlite3.connect(raw) as conn:
+        conn.execute(
+            'UPDATE player_stats SET Conversions = 2, "Penalty Goals" = 1, "Sin Bins" = 1, '
+            "Intercepts = 3, \"40/20\" = 1 WHERE Player = 'Al Other'"
+        )
+    result = ingest(session, raw, seasons_only=True)
+    assert result.matches == 0
+    assert session.scalar(select(func.count()).select_from(Match)) == before
+    season = session.scalars(
+        select(PlayerSeason).join(Player).where(Player.name == "Al Other")
+    ).first()
+    assert season is not None
+    assert (season.goals, season.sin_bins) == (3 * season.games, season.games)
+    assert (season.intercepts, season.forty_twenties) == (3 * season.games, season.games)

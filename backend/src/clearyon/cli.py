@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from clearyon.config import get_settings
 from clearyon.db import SessionLocal, backup_sqlite, restore_sqlite, sqlite_path
-from clearyon.game import service, stats
+from clearyon.game import schedule, service, stats
 from clearyon.game.generator import generate_puzzle
 from clearyon.game.names import MatchKind
 from clearyon.models import Player, PuzzleQuestion
@@ -24,12 +24,15 @@ app = typer.Typer(help="Clearyon: daily NRL rarest-answer game", no_args_is_help
 @app.command()
 def ingest(
     raw_db: Annotated[Path | None, typer.Argument(help="Scraper's nrl.db")] = None,
+    seasons_only: Annotated[
+        bool, typer.Option(help="Only refresh season totals, not matches (needs less memory)")
+    ] = False,
 ) -> None:
     """Load the scraper's database into the game's tables."""
     settings = get_settings()
     path = raw_db or settings.raw_db_path
     with SessionLocal() as session:
-        result = ingest_mod.ingest(session, path, settings.season_window)
+        result = ingest_mod.ingest(session, path, settings.season_window, seasons_only=seasons_only)
     rprint(
         f"[green]Loaded {result.season_rows} player-season rows, {result.matches} matches "
         f"and {result.appearances} appearances from {path}[/green]"
@@ -84,6 +87,38 @@ def generate(
             if tied_dates:
                 listed = ", ".join(str(d) for d in tied_dates)
                 rprint(f"Rarest-answer ties to pick on the #admin page: {listed}")
+
+
+@app.command()
+def remake(
+    start: Annotated[str, typer.Argument(help="First day, YYYY-MM-DD")],
+    end: Annotated[str, typer.Argument(help="Last day, YYYY-MM-DD")],
+) -> None:
+    """Replace upcoming days' questions with new ones.
+
+    Skips days that are live, already played, or have answers set by hand. Prints dates
+    only, never questions.
+    """
+    settings = get_settings()
+    today = service.today()
+    first, last = date.fromisoformat(start), date.fromisoformat(end)
+    with SessionLocal() as session:
+        for offset in range((last - first).days + 1):
+            d = first + timedelta(days=offset)
+            puzzle = service.get_puzzle(session, d)
+            if puzzle is None:
+                rprint(f"{d} [yellow]skipped: no puzzle[/yellow]")
+            elif reason := schedule.keep_reason(session, puzzle, today):
+                rprint(f"{d} [yellow]skipped: {reason}[/yellow]")
+            else:
+                schedule.remake(
+                    session,
+                    puzzle,
+                    today,
+                    n_questions=settings.questions_per_puzzle,
+                    min_answers=settings.min_answers_per_question,
+                )
+                rprint(f"{d} [green]remade[/green]")
 
 
 def _warn_tie(session: Session, question: PuzzleQuestion) -> None:

@@ -11,9 +11,9 @@ from datetime import date, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from clearyon.game.generator import clubs_in
+from clearyon.game.generator import clubs_in, generate_puzzle
 from clearyon.game.templates import TEMPLATES
-from clearyon.models import Club, DailyPuzzle, Guess, PuzzleQuestion
+from clearyon.models import Club, DailyPuzzle, Guess, PuzzleQuestion, TierOverride
 
 
 class LockedDayError(ValueError):
@@ -75,3 +75,32 @@ def swap_questions(session: Session, a: PuzzleQuestion, b: PuzzleQuestion, today
     a.puzzle_id, a.position = spot_b
     session.commit()
     session.expire_all()  # reload each day's question list on next use
+
+
+def keep_reason(session: Session, puzzle: DailyPuzzle, today: date) -> str | None:
+    """Why a day shouldn't be remade: it's locked, or has choices made by hand."""
+    if reason := lock_reason(session, puzzle, today):
+        return reason
+    ids = [q.id for q in puzzle.questions]
+    override = select(TierOverride.id).where(TierOverride.question_id.in_(ids)).limit(1)
+    if session.scalar(override) is not None or any(
+        q.match_winner_player_id is not None for q in puzzle.questions
+    ):
+        return "has answers set by hand"
+    return None
+
+
+def remake(
+    session: Session, puzzle: DailyPuzzle, today: date, *, n_questions: int, min_answers: int
+) -> DailyPuzzle:
+    """Replace a day's questions with new ones. If that fails, the old ones stay."""
+    if reason := keep_reason(session, puzzle, today):
+        raise LockedDayError(f"{puzzle.puzzle_date} {reason}: it can't be remade")
+    day = puzzle.puzzle_date
+    try:
+        session.delete(puzzle)
+        session.flush()
+        return generate_puzzle(session, day, n_questions=n_questions, min_answers=min_answers)
+    except Exception:
+        session.rollback()
+        raise
