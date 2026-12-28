@@ -179,7 +179,7 @@ def play(day: Annotated[str | None, typer.Option(help="YYYY-MM-DD, default today
         for q in puzzle.questions:
             rprint(f"\n[bold]{q.position}. {q.prompt}[/bold]")
             while True:  # same rule as the web game: a wrong player just means try again
-                result = service.best_guess(session, q, _ask_for_player(session))
+                result = service.best_guess(session, q, _ask_for_player(session, q))
                 if result.correct:
                     break
                 name = result.player.name if result.player else "That player"
@@ -195,16 +195,19 @@ def play(day: Annotated[str | None, typer.Option(help="YYYY-MM-DD, default today
         rprint(f"\n[bold]Total: {total}/{100 * len(puzzle.questions)}[/bold]")
 
 
-def _ask_for_player(session: Session) -> list[Player]:
+def _ask_for_player(session: Session, question: PuzzleQuestion) -> list[Player]:
     """Same rules as the web game: exact name, or confirm one suggested spelling."""
     while True:
-        match = service.match_name(session, typer.prompt("Player"))
+        match = service.match_answer(session, question, typer.prompt("Player"))
         if match.kind is MatchKind.SUGGESTION and match.suggestion:
             if not typer.confirm(f"Did you mean {match.suggestion}?", default=True):
                 continue
-            match = service.match_name(session, match.suggestion)
+            match = service.match_answer(session, question, match.suggestion)
         if match.kind is MatchKind.EXACT:
             return [p for pid in match.player_ids if (p := session.get(Player, pid))]
+        if match.kind is MatchKind.SEVERAL:
+            rprint("[yellow]More than one player has that last name, type the full name[/yellow]")
+            continue
         rprint("[yellow]No player by that name, try their full name[/yellow]")
 
 
