@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { questionSeconds, secondsLeft } from './timer'
 
 describe('questionSeconds', () => {
-  it('is 25 up to 28 December 2026 and 30 from the 29th on', () => {
+  it('is 25 up to 28 December 2026 and 35 from the 29th on', () => {
     expect(questionSeconds('2026-12-28')).toBe(25)
-    expect(questionSeconds('2026-12-29')).toBe(30)
-    expect(questionSeconds('2027-01-01')).toBe(30)
+    expect(questionSeconds('2026-12-29')).toBe(35)
+    expect(questionSeconds('2027-01-01')).toBe(35)
   })
 })
 
