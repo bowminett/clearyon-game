@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
  * add a newer date rather than editing these.
  */
 export function questionSeconds(puzzleDate: string): number {
-  return puzzleDate >= '2026-12-29' ? 30 : 25
+  return puzzleDate >= '2026-12-29' ? 35 : 25
 }
 
 export function secondsLeft(startedAt: number, now: number, limit: number): number {

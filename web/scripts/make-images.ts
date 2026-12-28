@@ -106,7 +106,7 @@ svg { position: absolute; left: 0; bottom: 0; width: 1200px; height: 252px; bord
 </style>
 <h1>CLEARYON</h1>
 <p class="tag">Name the rarest NRL player</p>
-<p class="how">6 questions a day · 30 seconds each</p>
+<p class="how">6 questions a day · 35 seconds each</p>
 <svg viewBox="0 0 100 21" shape-rendering="crispEdges">${stripes}${lines}
 ${rects(withoutBall(RUN_B), 26, 3, DEFENDER_KIT)}${rects(withoutBall(RUN_A), 8, 3, DEFENDER_KIT)}${rects(RUN_A, 62, 3)}</svg>`
 
