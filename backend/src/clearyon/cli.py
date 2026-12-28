@@ -121,6 +121,21 @@ def remake(
                 rprint(f"{d} [green]remade[/green]")
 
 
+@app.command("refresh-fame")
+def refresh_fame() -> None:
+    """Recalculate how well known every player is, after changing the fame numbers in rarity.py.
+
+    Today, and upcoming days you've sorted by hand, keep every answer in its current band.
+    Prints dates only.
+    """
+    with SessionLocal() as session:
+        for d in service.pin_reviewed_tiers(session, service.today()):
+            rprint(f"{d} kept as it is")
+        ingest_mod.recompute_player_totals(session)
+        session.commit()
+    rprint("[green]Fame recalculated: every other upcoming day uses the new numbers[/green]")
+
+
 def _warn_tie(session: Session, question: PuzzleQuestion) -> None:
     tied = service.rarest_tie(session, question)
     if tied:

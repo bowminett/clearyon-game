@@ -298,27 +298,57 @@ def set_match_winner(session: Session, question: PuzzleQuestion, player: Player)
 SETTABLE_BANDS = {b.key: b for b in (MATCH_WINNER, *SCORING_BANDS)}
 
 
-def set_tier(
-    session: Session, question: PuzzleQuestion, player_id: int, band_key: str | None
-) -> None:
-    """Put one answer in a band by hand. band_key None = back to the algorithm's call.
+def set_tiers(session: Session, question: PuzzleQuestion, moves: dict[int, str | None]) -> None:
+    """Put answers in bands by hand: player id -> band key, or None = the algorithm's call.
 
-    Only changes scoring for guesses made from now on; recorded guesses keep their band.
+    All or nothing: one bad move and none are saved. Only changes scoring for guesses made
+    from now on; recorded guesses keep their band.
     """
-    if player_id not in answer_scores(session, question):
+    if not moves.keys() <= answer_scores(session, question).keys():
         raise ValueError("Not a valid answer to this question")
-    if band_key is not None and band_key not in SETTABLE_BANDS:
-        raise ValueError(f"Unknown band: {band_key}")
+    if unknown := {b for b in moves.values() if b is not None} - SETTABLE_BANDS.keys():
+        raise ValueError(f"Unknown band: {', '.join(sorted(unknown))}")
+    winners = [pid for pid, band in moves.items() if band == MATCH_WINNER.key]
+    if len(winners) > 1:
+        raise ValueError("Only one player can be the match winner")
+    _save_tiers(session, question, moves)
+    session.commit()
+
+
+def _save_tiers(session: Session, question: PuzzleQuestion, moves: dict[int, str | None]) -> None:
     session.execute(
         delete(TierOverride).where(
-            TierOverride.question_id == question.id, TierOverride.player_id == player_id
+            TierOverride.question_id == question.id, TierOverride.player_id.in_(moves)
         )
     )
-    if band_key == MATCH_WINNER.key:
-        question.match_winner_player_id = player_id  # replaces any previous winner
-    else:
-        if question.match_winner_player_id == player_id:
-            question.match_winner_player_id = None
-        if band_key is not None:
-            session.add(TierOverride(question_id=question.id, player_id=player_id, band=band_key))
-    session.commit()
+    if question.match_winner_player_id in moves:
+        question.match_winner_player_id = None
+    for player_id, band in moves.items():
+        if band == MATCH_WINNER.key:
+            question.match_winner_player_id = player_id  # replaces any previous winner
+        elif band is not None:
+            session.add(TierOverride(question_id=question.id, player_id=player_id, band=band))
+
+
+def pin_reviewed_tiers(session: Session, start: date) -> list[date]:
+    """Fix every answer's current band on days you've sorted by hand, and on `start` (today).
+
+    Run before anything that changes the algorithm's scores, so those days stay exactly as
+    you left them. Doesn't commit. Returns the days pinned.
+    """
+    pinned = []
+    for puzzle in session.scalars(
+        select(DailyPuzzle)
+        .where(DailyPuzzle.puzzle_date >= start)
+        .order_by(DailyPuzzle.puzzle_date)
+    ):
+        tiers = {q: question_tiers(session, q) for q in puzzle.questions}
+        if puzzle.puzzle_date > start and not any(
+            t.overrides or t.chosen is not None for t in tiers.values()
+        ):
+            continue  # untouched and not started: the new scores can apply
+        for question, t in tiers.items():
+            _save_tiers(session, question, {pid: t.band(pid).key for pid in t.scores})
+        pinned.append(puzzle.puzzle_date)
+    session.flush()
+    return pinned

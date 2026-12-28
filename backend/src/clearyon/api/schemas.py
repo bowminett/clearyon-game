@@ -165,6 +165,10 @@ class SwapIn(BaseModel):
     question_b: int
 
 
-class TierIn(BaseModel):
+class TierMoveIn(BaseModel):
     player_id: int
     band: str | None  # None = back to the algorithm's call
+
+
+class TiersIn(BaseModel):
+    moves: list[TierMoveIn]  # saved together

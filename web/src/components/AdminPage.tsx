@@ -12,8 +12,10 @@ import {
   type AdminQuestion,
   type BandKey,
   type BoardDay,
+  type TierMove,
 } from '../api'
 import { formatDate } from '../dates'
+import { dropMoves, resetMoves, stepMoves } from '../tiers'
 import StatsPanel from './StatsPanel'
 
 // Rarest first, the same order the game ranks them.
@@ -218,8 +220,9 @@ function AdminTabs({
             />
           </div>
           <p className="muted">
-            Drag a player to another band (or ▲ ▼ one band); ↺ hands them back to the
-            algorithm. Dashed = set by you. Moves only affect guesses made after them.
+            Click players to select them, then ▲ ▼ (or drag) moves them all together. ↺ hands
+            them back to the algorithm. Dashed = set by you. Moves only affect guesses made
+            after them.
           </p>
           {puzzle && <h2 className="admin-day">{formatDate(puzzle.date)}</h2>}
           {puzzle?.questions.map((q) => (
@@ -253,15 +256,30 @@ function QuestionTiers({
 }) {
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState<Record<string, boolean>>({})
-  // The player being dragged, and the band it's over (highlighted as the drop target).
-  const [dragging, setDragging] = useState<AdminAnswer | null>(null)
+  // Players picked to move together. They stay picked after a move, so you can move again.
+  const [selected, setSelected] = useState<ReadonlySet<number>>(new Set())
+  // The players being dragged, and the band they're over (highlighted as the drop target).
+  const [dragging, setDragging] = useState<AdminAnswer[]>([])
   const [over, setOver] = useState<BandKey | null>(null)
   const handSet = question.answers.filter((a) => a.set_by_hand).length
 
-  async function move(answer: AdminAnswer, band: BandKey | null) {
+  const picked = question.answers.filter((a) => selected.has(a.player.id))
+  /** Acting on a selected player acts on the whole selection; on any other, just them. */
+  const groupOf = (a: AdminAnswer) => (selected.has(a.player.id) ? picked : [a])
+
+  function toggle(id: number) {
+    setSelected((s) => {
+      const next = new Set(s)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
+  async function move(moves: TierMove[]) {
+    if (busy || moves.length === 0) return
     setBusy(true)
     try {
-      onChange(await adminApi.setTier(question.id, answer.player.id, band, token))
+      onChange(await adminApi.setTiers(question.id, moves, token))
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Move failed')
     } finally {
@@ -278,7 +296,7 @@ function QuestionTiers({
         {question.answers.length} valid answers
         {handSet > 0 && ` · ${handSet} set by you`}
       </p>
-      {TIERS.map((tier, i) => {
+      {TIERS.map((tier) => {
         const answers = question.answers.filter((a) => a.band.key === tier.key)
         const folded = answers.length > COLLAPSE_OVER && !open[tier.key]
         const shown = folded ? answers.slice(0, COLLAPSE_OVER) : answers
@@ -287,7 +305,7 @@ function QuestionTiers({
             key={tier.key}
             className={`admin-tier t-${tier.key} ${over === tier.key ? 'drop-here' : ''}`}
             onDragOver={(e) => {
-              if (!dragging || dragging.band.key === tier.key) return
+              if (dropMoves(dragging, tier.key).length === 0) return
               e.preventDefault() // allow the drop
               setOver(tier.key)
             }}
@@ -295,70 +313,91 @@ function QuestionTiers({
             onDrop={(e) => {
               e.preventDefault()
               setOver(null)
-              if (dragging && dragging.band.key !== tier.key) void move(dragging, tier.key)
+              void move(dropMoves(dragging, tier.key))
             }}
           >
             <div className="admin-tier-label">
               {tier.label} <span className="muted">({answers.length})</span>
             </div>
             <ul className="chips">
-              {shown.map((a) => (
-                <li
-                  key={a.player.id}
-                  draggable={!busy}
-                  onDragStart={(e) => {
-                    e.dataTransfer.effectAllowed = 'move'
-                    e.dataTransfer.setData('text/plain', a.player.name)
-                    setDragging(a)
-                  }}
-                  onDragEnd={() => {
-                    setDragging(null)
-                    setOver(null)
-                  }}
-                  className={[
-                    'chip',
-                    dragging?.player.id === a.player.id ? 'dragging' : '',
-                    a.set_by_hand ? 'by-hand' : '',
-                    find && a.player.name.toLowerCase().includes(find) ? 'found' : '',
-                  ].join(' ')}
-                  title={
-                    a.set_by_hand ? `Algorithm says: ${a.auto_band.label}` : `Obscurity ${a.score}/100`
-                  }
-                >
-                  <span className="chip-name">{a.player.name}</span>
-                  <span className="chip-stats">
-                    {a.context_games !== null && `${a.context_games} ${question.context_unit} here · `}
-                    {a.career_games}
-                    {a.prior_games_estimate > 0 && ` (+~${a.prior_games_estimate} earlier)`} career ·
-                    fame {a.fame} · {a.score}
-                  </span>
-                  <span className="chip-buttons">
-                    <button
-                      disabled={busy || i === 0}
-                      onClick={() => move(a, TIERS[i - 1].key)}
-                      aria-label={`Move ${a.player.name} up`}
+              {shown.map((a) => {
+                const isPicked = selected.has(a.player.id)
+                const group = groupOf(a)
+                const who = group.length > 1 ? `${group.length} selected players` : a.player.name
+                const up = stepMoves(group, -1)
+                const down = stepMoves(group, 1)
+                return (
+                  <li
+                    key={a.player.id}
+                    draggable={!busy}
+                    onClick={() => toggle(a.player.id)}
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = 'move'
+                      e.dataTransfer.setData('text/plain', who)
+                      setDragging(group)
+                    }}
+                    onDragEnd={() => {
+                      setDragging([])
+                      setOver(null)
+                    }}
+                    className={[
+                      'chip',
+                      dragging.includes(a) ? 'dragging' : '',
+                      isPicked ? 'picked' : '',
+                      a.set_by_hand ? 'by-hand' : '',
+                      find && a.player.name.toLowerCase().includes(find) ? 'found' : '',
+                    ].join(' ')}
+                    title={
+                      a.set_by_hand ? `Algorithm says: ${a.auto_band.label}` : `Obscurity ${a.score}/100`
+                    }
+                  >
+                    <span
+                      className="chip-name"
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isPicked}
+                      onKeyDown={(e) => {
+                        if (e.key !== 'Enter' && e.key !== ' ') return
+                        e.preventDefault()
+                        toggle(a.player.id)
+                      }}
                     >
-                      ▲
-                    </button>
-                    <button
-                      disabled={busy || i === TIERS.length - 1}
-                      onClick={() => move(a, TIERS[i + 1].key)}
-                      aria-label={`Move ${a.player.name} down`}
-                    >
-                      ▼
-                    </button>
-                    {a.set_by_hand && (
+                      {a.player.name}
+                    </span>
+                    <span className="chip-stats">
+                      {a.context_games !== null && `${a.context_games} ${question.context_unit} here · `}
+                      {a.career_games}
+                      {a.prior_games_estimate > 0 && ` (+~${a.prior_games_estimate} earlier)`} career ·
+                      fame {a.fame} · {a.score}
+                    </span>
+                    <span className="chip-buttons" onClick={(e) => e.stopPropagation()}>
                       <button
-                        disabled={busy}
-                        onClick={() => move(a, null)}
-                        aria-label={`Reset ${a.player.name} to ${a.auto_band.label}`}
+                        disabled={busy || up.length === 0}
+                        onClick={() => move(up)}
+                        aria-label={`Move ${who} up`}
                       >
-                        ↺
+                        ▲
                       </button>
-                    )}
-                  </span>
-                </li>
-              ))}
+                      <button
+                        disabled={busy || down.length === 0}
+                        onClick={() => move(down)}
+                        aria-label={`Move ${who} down`}
+                      >
+                        ▼
+                      </button>
+                      {a.set_by_hand && (
+                        <button
+                          disabled={busy}
+                          onClick={() => move(resetMoves(group))}
+                          aria-label={`Reset ${who}`}
+                        >
+                          ↺
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                )
+              })}
               {answers.length === 0 && <li className="muted">nobody</li>}
             </ul>
             {answers.length > COLLAPSE_OVER && (
@@ -372,6 +411,35 @@ function QuestionTiers({
           </div>
         )
       })}
+      {picked.length > 0 && (
+        <div className="pick-bar" role="toolbar" aria-label="Selected players">
+          <span aria-live="polite">{picked.length} selected</span>
+          <button
+            className="secondary"
+            disabled={busy || stepMoves(picked, -1).length === 0}
+            onClick={() => move(stepMoves(picked, -1))}
+          >
+            ▲ Up
+          </button>
+          <button
+            className="secondary"
+            disabled={busy || stepMoves(picked, 1).length === 0}
+            onClick={() => move(stepMoves(picked, 1))}
+          >
+            ▼ Down
+          </button>
+          <button
+            className="secondary"
+            disabled={busy || resetMoves(picked).length === 0}
+            onClick={() => move(resetMoves(picked))}
+          >
+            ↺ Reset
+          </button>
+          <button className="secondary" onClick={() => setSelected(new Set())}>
+            Clear
+          </button>
+        </div>
+      )}
     </section>
   )
 }

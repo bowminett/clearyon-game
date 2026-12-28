@@ -67,7 +67,7 @@ cd web; npm run lint; npm test; npm run build
 - **Player art / pitch look** → sprites are text grids in `web/src/pitch/sprites.ts` (one character per pixel, colours in `PALETTE`); pitch layout and colours in `web/src/pitch/draw.ts`; run speed in `web/src/pitch/motion.ts`; the answer reveal's timing and band ladder in `web/src/pitch/reveal.ts`; sound effects in `web/src/sound.ts`.
 - **Scoring bands** → points live in `game/rarity.py` (`TRY_TIME`, `LINE_BREAK`, ...); how answers are shared between bands by rank and pool size is in `rank_band` and the constants above it.
 - **Title, description, icon or link preview** → words are in `web/index.html`; the icons and share image are drawn by `web/scripts/make-images.ts` (run `node scripts/make-images.ts` from `web/`, needs Edge or Chrome).
-- **Review and move tiers by hand** → set `CLEARYON_ADMIN_TOKEN` in `.env`, restart the API, open http://localhost:5173/#admin. Pick a date, check each question's answers sorted into tiers, and use ▲ ▼ to move a player (↺ hands them back to the algorithm). Moves are per question, stored in `tier_overrides`, and only affect guesses made afterwards.
+- **Review and move tiers by hand** → set `CLEARYON_ADMIN_TOKEN` in `.env`, restart the API, open http://localhost:5173/#admin. Pick a date, check each question's answers sorted into tiers, and use ▲ ▼ to move a player (↺ hands them back to the algorithm). Click several players first to move them all together. Moves are per question, stored in `tier_overrides`, and only affect guesses made afterwards.
 - **Questions per day** → `questions_per_puzzle` in `config.py` (6: a six-tackle set).
 
 ## Known limits / next steps

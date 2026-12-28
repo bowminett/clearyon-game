@@ -19,7 +19,7 @@ from dataclasses import dataclass
 # --- Fame: how well known a player is, whatever the question --------------------------
 
 FAME_DECAY = 0.8  # each season back counts 20% less...
-FAME_FLOOR = 0.35  # ...but never below 35%: a long career long ago still counts
+FAME_FLOOR = 0.15  # ...but never below 15%: a long career long ago still counts a bit
 FAME_TRY_WEIGHT = 2  # a try adds as much fame as 2 games
 POSITION_FAME = {
     "Fullback": 1.3,

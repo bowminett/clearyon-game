@@ -4,6 +4,7 @@ from datetime import timedelta
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from clearyon.api.main import create_app
@@ -69,7 +70,7 @@ def test_moving_a_player_changes_scoring(admin: TestClient, puzzle: DailyPuzzle,
     url = f"/api/admin/questions/{question.id}/tiers"
     auto = service.question_tiers(seeded, question).band(obvious).key
 
-    moved = admin.post(url, json={"player_id": obvious, "band": "line_break"}).json()
+    moved = admin.post(url, json={"moves": [{"player_id": obvious, "band": "line_break"}]}).json()
     answer = _answer(moved, obvious)
     assert (answer["band"]["key"], answer["auto_band"]["key"], answer["set_by_hand"]) == (
         "line_break",
@@ -79,7 +80,7 @@ def test_moving_a_player_changes_scoring(admin: TestClient, puzzle: DailyPuzzle,
     player = seeded.get_one(service.Player, obvious)
     assert service.score_guess(seeded, question, player).band.key == "line_break"
 
-    reset = admin.post(url, json={"player_id": obvious, "band": None}).json()
+    reset = admin.post(url, json={"moves": [{"player_id": obvious, "band": None}]}).json()
     assert _answer(reset, obvious)["band"]["key"] == auto
 
 
@@ -87,8 +88,8 @@ def test_one_match_winner_at_a_time(admin: TestClient, puzzle: DailyPuzzle, seed
     question = puzzle.questions[0]
     a, b = list(service.answer_scores(seeded, question))[:2]
     url = f"/api/admin/questions/{question.id}/tiers"
-    admin.post(url, json={"player_id": a, "band": "match_winner"})
-    body = admin.post(url, json={"player_id": b, "band": "match_winner"}).json()
+    admin.post(url, json={"moves": [{"player_id": a, "band": "match_winner"}]})
+    body = admin.post(url, json={"moves": [{"player_id": b, "band": "match_winner"}]}).json()
     winners = [x["player"]["id"] for x in body["answers"] if x["band"]["key"] == "match_winner"]
     assert winners == [b]
 
@@ -97,8 +98,54 @@ def test_rejects_bad_moves(admin: TestClient, puzzle: DailyPuzzle, seeded: Sessi
     question = puzzle.questions[0]
     url = f"/api/admin/questions/{question.id}/tiers"
     valid = next(iter(service.answer_scores(seeded, question)))
-    assert admin.post(url, json={"player_id": valid, "band": "time_up"}).status_code == 422
-    assert admin.post(url, json={"player_id": -1, "band": "hit_up"}).status_code == 422
+    assert (
+        admin.post(url, json={"moves": [{"player_id": valid, "band": "time_up"}]}).status_code
+        == 422
+    )
+    assert admin.post(url, json={"moves": [{"player_id": -1, "band": "hit_up"}]}).status_code == 422
+
+
+def test_moves_several_players_at_once(admin: TestClient, puzzle: DailyPuzzle, seeded: Session):
+    question = puzzle.questions[0]
+    group = list(service.answer_scores(seeded, question))[:3]
+    url = f"/api/admin/questions/{question.id}/tiers"
+
+    def send(band: str | None, ids: list[int]):
+        return admin.post(url, json={"moves": [{"player_id": p, "band": band} for p in ids]})
+
+    moved = send("line_break", group).json()
+    assert {_answer(moved, p)["band"]["key"] for p in group} == {"line_break"}
+
+    # One bad player, or two match winners: nothing in the group moves.
+    assert send("hit_up", [*group, -1]).status_code == 422
+    assert send("match_winner", group).status_code == 422
+    tiers = service.question_tiers(seeded, question)
+    assert {tiers.band(p).key for p in group} == {"line_break"}
+
+    reset = send(None, group).json()
+    assert not any(_answer(reset, p)["set_by_hand"] for p in group)
+
+
+def test_reviewed_days_keep_their_bands_when_fame_changes(seeded: Session):
+    today = service.today()
+    live, sorted_day, untouched = (
+        generate_puzzle(seeded, today + timedelta(days=n)) for n in range(3)
+    )
+    q = sorted_day.questions[0]
+    service.set_tiers(seeded, q, {next(iter(service.answer_scores(seeded, q))): "line_break"})
+
+    def bands(day: DailyPuzzle):
+        found = [service.question_tiers(seeded, q) for q in day.questions]
+        return [{p: t.band(p).key for p in t.scores} for t in found]
+
+    before = {d.id: bands(d) for d in (live, sorted_day, untouched)}
+    assert service.pin_reviewed_tiers(seeded, today) == [live.puzzle_date, sorted_day.puzzle_date]
+    for player in seeded.scalars(select(service.Player)):
+        player.fame = 1000 - player.fame
+    seeded.commit()
+    assert bands(live) == before[live.id]
+    assert bands(sorted_day) == before[sorted_day.id]
+    assert bands(untouched) != before[untouched.id]
 
 
 # --- Week board: swapping questions between days ------------------------------------

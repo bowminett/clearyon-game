@@ -154,6 +154,11 @@ export type QuestionStats = {
 
 const adminHeaders = (token: string) => ({ 'X-Admin-Token': token })
 
+export interface TierMove {
+  player_id: number
+  band: BandKey | null
+}
+
 export const adminApi = {
   /** Succeeds only if the password is right. */
   check: async (token: string) => {
@@ -178,11 +183,11 @@ export const adminApi = {
       headers: adminHeaders(token),
       body: JSON.stringify({ question_a: questionA, question_b: questionB }),
     }),
-  /** band null = back to the algorithm's call. */
-  setTier: (questionId: number, playerId: number, band: BandKey | null, token: string) =>
+  /** Moves are saved together. band null = back to the algorithm's call. */
+  setTiers: (questionId: number, moves: TierMove[], token: string) =>
     request<AdminQuestion>(`/admin/questions/${questionId}/tiers`, {
       method: 'POST',
       headers: adminHeaders(token),
-      body: JSON.stringify({ player_id: playerId, band }),
+      body: JSON.stringify({ moves }),
     }),
 }
